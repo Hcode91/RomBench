@@ -61,9 +61,9 @@ private val RomBenchTypography = Typography(
         lineHeight = 20.sp
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp
+        fontSize = 12.sp,
+        letterSpacing = 0.2.sp
     )
 )
 

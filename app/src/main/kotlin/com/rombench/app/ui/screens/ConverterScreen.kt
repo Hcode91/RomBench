@@ -338,6 +338,7 @@ fun ConverterScreen(
                             Text(
                                 line,
                                 style = MaterialTheme.typography.labelMedium,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
