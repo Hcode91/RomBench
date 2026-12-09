@@ -53,7 +53,6 @@ class CtrKeySet(
     }
 
     fun getNormalKey(slot: Int, keyY: ByteArray): ByteArray {
-        normalKeyMap[slot]?.let { return it.copyOf() }
         val keyX = getKeyX(slot)
         return scramble(keyX, keyY)
     }

@@ -315,9 +315,11 @@ class RomBenchCoreTest {
             common0=0102030405060708090A0B0C0D0E0F10
             slot0x2CKeyX=A0A1A2A3A4A5A6A7A8A9AAABACADAEAF
             slot0x1BKeyX=B0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF
+            slot0x2CKeyN=FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+            slot0x1BKeyN=EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE
         """.trimIndent()
         val keySet = CtrKeySet.parseAesKeysText(aesKeysText)
-        assertEquals(5, keySet.loadedKeyCount)
+        assertEquals(7, keySet.loadedKeyCount)
         assertNotNull(CtrKeySet.parseAesKeysText("generator=11223344556677889900AABBCCDDEEFF").generator)
 
         val titleIdLong = 0x0004000000ABCDEFL
