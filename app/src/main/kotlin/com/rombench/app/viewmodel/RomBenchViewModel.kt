@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import com.rombench.core.assets.GameAssetConverter
 
 data class RomBenchUiState(
     val isBusy: Boolean = false,
@@ -78,6 +79,8 @@ data class RomBenchUiState(
     val extractedRomFsDisplayPath: String? = null,
     val selectedTextureProfile: EmulatorTextureProfile = EmulatorTextureProfile.AZAHAR_CITRA,
     val texturePacks: List<TexturePackSummary> = emptyList(),
+    val convertedAssetsDisplayPath: String? = null,
+    val convertedAssetsSummary: String? = null,
 
     // Patcher & LayeredFS
     val baseRomFile: File? = null,
@@ -88,6 +91,10 @@ data class RomBenchUiState(
 )
 
 class RomBenchViewModel(application: Application) : AndroidViewModel(application) {
+
+    private companion object {
+        const val CONVERTED_SUBFOLDER = "RomBench_converted"
+    }
 
     private val initialKeySet = runCatching {
         val f = File(application.filesDir, "keys/aes_keys.txt")
@@ -540,6 +547,57 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
                 }
             } finally {
                 scratchInputDir.deleteRecursively()
+            }
+        }
+    }
+
+    /** Converts game assets in the last extracted RomFS folder; output goes next to it as `<name>_converted`. */
+    fun convertExtractedRomFsAssets() {
+        val tree = _uiState.value.extractedRomFsTreeUri ?: return
+        val sub = _uiState.value.extractedRomFsSubFolder ?: return
+        convertAssets(tree, sub, "${sub}_converted")
+    }
+
+    /** Converts game assets in a folder the user picked; output goes inside it as `RomBench_converted`. */
+    fun convertAssetsInTree(treeUri: Uri) = convertAssets(treeUri, null, CONVERTED_SUBFOLDER)
+
+    private fun convertAssets(parentTreeUri: Uri, subFolder: String?, outputSubFolder: String) {
+        runTask("Reading folder to convert...", useForegroundService = true) {
+            SafFileHelper.tryTakePersistablePermission(appContext, parentTreeUri)
+            val rootDoc = androidx.documentfile.provider.DocumentFile.fromTreeUri(appContext, parentTreeUri)
+                ?: error("Cannot access selected folder.")
+            val sourceDoc = if (subFolder != null) {
+                rootDoc.findFile(subFolder)?.takeIf { it.isDirectory }
+                    ?: error("Folder '$subFolder' no longer exists.")
+            } else rootDoc
+            val scratchIn = File(appContext.cacheDir, "assets_in_${System.nanoTime()}")
+            val scratchOut = File(appContext.cacheDir, "assets_out_${System.nanoTime()}")
+            try {
+                SafFileHelper.copyDocumentTreeToDirectory(appContext, sourceDoc, scratchIn) { p, msg ->
+                    emitProgress(p * 0.25f, msg, "Reading files")
+                }
+                // Never re-convert an earlier output folder.
+                File(scratchIn, CONVERTED_SUBFOLDER).deleteRecursively()
+                val summary = GameAssetConverter.convertDirectory(scratchIn, scratchOut) { p, msg ->
+                    emitProgress(0.25f + p * 0.4f, msg, "Converting assets")
+                }
+                scratchIn.deleteRecursively()
+                val (count, _) = SafFileHelper.copyDirectoryToTreeUri(appContext, scratchOut, parentTreeUri, outputSubFolder) { p, msg ->
+                    emitProgress(0.65f + p * 0.35f, msg, "Saving converted files")
+                }
+                val displayPath = "${SafFileHelper.getTreeDisplayName(appContext, parentTreeUri)}/$outputSubFolder"
+                LogStream.append("✓ Converted assets → $displayPath ($count files)")
+                summary.describe().lines().forEach { LogStream.append("  $it") }
+                _uiState.update {
+                    it.copy(
+                        convertedAssetsDisplayPath = displayPath,
+                        convertedAssetsSummary = summary.describe(),
+                        lastSuccessMessage = "Saved $count files to $displayPath"
+                    )
+                }
+            } finally {
+                scratchIn.deleteRecursively()
+                scratchOut.deleteRecursively()
             }
         }
     }
