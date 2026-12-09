@@ -19,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rombench.app.viewmodel.RomBenchUiState
 import com.rombench.core.inspector.RomInspector
+import com.rombench.app.ui.home.Section
+import com.rombench.app.ui.home.ToolFilter
+import com.rombench.app.viewmodel.LibraryKind
 import com.rombench.app.viewmodel.LibraryUiState
 import com.rombench.app.viewmodel.LibraryViewModel
 
@@ -33,7 +36,8 @@ fun TexturesScreen(
     libraryVm: LibraryViewModel,
     prefillTitleId: String?,
     onConvertExtractedAssets: () -> Unit = {},
-    onConvertAssetsInTree: (Uri) -> Unit = {}
+    onConvertAssetsInTree: (Uri) -> Unit = {},
+    filter: ToolFilter = ToolFilter.ALL
 ) {
 
     val romFsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -67,117 +71,119 @@ fun TexturesScreen(
     ) {
 
         // Section 1: 3DS RomFS Extract & Repack
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (filter.shows(Section.ROMFS)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("3DS RomFS Extractor & Repacker", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Load a decrypted .cci / .3ds / .cxi or standalone .romfs, extract to any folder on your device to edit files, then repack straight back into a bootable .cci or .romfs.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                state.romFsLocation?.let { loc ->
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("3DS RomFS Extractor & Repacker", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Source: ${loc.kind.label} • ${loc.sourceFile.name}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                        "Load a decrypted .cci / .3ds / .cxi or standalone .romfs, extract to any folder on your device to edit files, then repack straight back into a bootable .cci or .romfs.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
 
-                state.extractedRomFsDisplayPath?.let { path ->
-                    Text(
-                        "Extracted to: $path",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { romFsPicker.launch(arrayOf("*/*")) },
-                        enabled = !state.isBusy,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.Unarchive, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Load .cci / .romfs")
+                    state.romFsLocation?.let { loc ->
+                        Text(
+                            "Source: ${loc.kind.label} • ${loc.sourceFile.name}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
-                    OutlinedButton(
-                        onClick = { extractFolderPicker.launch(null) },
-                        enabled = !state.isBusy && state.romFsLocation != null,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Extract to Folder")
+
+                    state.extractedRomFsDisplayPath?.let { path ->
+                        Text(
+                            "Extracted to: $path",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
-                }
 
-                if (state.romFsLocation != null) {
-                    val isCciSource = state.romFsLocation.kind == com.rombench.core.textures.RomFsSourceKind.NCSD_CCI
-                    val targetLabel = if (isCciSource) ".cci" else ".romfs"
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { romFsPicker.launch(arrayOf("*/*")) },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Unarchive, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Load .cci / .romfs")
+                        }
+                        OutlinedButton(
+                            onClick = { extractFolderPicker.launch(null) },
+                            enabled = !state.isBusy && state.romFsLocation != null,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Extract to Folder")
+                        }
+                    }
 
-                    if (state.extractedRomFsTreeUri != null) {
-                        FilledTonalButton(
-                            onClick = { onRepackRomFsFromTree(null) },
+                    if (state.romFsLocation != null) {
+                        val isCciSource = state.romFsLocation.kind == com.rombench.core.textures.RomFsSourceKind.NCSD_CCI
+                        val targetLabel = if (isCciSource) ".cci" else ".romfs"
+
+                        if (state.extractedRomFsTreeUri != null) {
+                            FilledTonalButton(
+                                onClick = { onRepackRomFsFromTree(null) },
+                                enabled = !state.isBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Archive, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Repack Extracted Folder → $targetLabel")
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = { repackFolderPicker.launch(null) },
                             enabled = !state.isBusy,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Archive, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Repack Extracted Folder → $targetLabel")
+                            Text("Pick Modified Folder → $targetLabel")
                         }
                     }
 
-                    OutlinedButton(
-                        onClick = { repackFolderPicker.launch(null) },
-                        enabled = !state.isBusy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Archive, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Pick Modified Folder → $targetLabel")
-                    }
-                }
-
-                val pendingExt = state.pendingOutputFile?.extension?.lowercase()
-                if (pendingExt == "romfs" || (pendingExt == "cci" && state.pendingOutputSuggestedName?.contains("_repacked") == true)) {
-                    OutlinedButton(
-                        onClick = { outputCreator.launch(state.pendingOutputSuggestedName ?: "repacked.$pendingExt") },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Save ${state.pendingOutputSuggestedName ?: "Repacked .$pendingExt"}")
-                    }
-                }
-
-                if (state.romFsEntries.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    Text(
-                        "Archive Entries (${state.romFsEntries.size} files — showing first 12)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    state.romFsEntries.take(12).forEach { entry ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                    val pendingExt = state.pendingOutputFile?.extension?.lowercase()
+                    if (pendingExt == "romfs" || (pendingExt == "cci" && state.pendingOutputSuggestedName?.contains("_repacked") == true)) {
+                        OutlinedButton(
+                            onClick = { outputCreator.launch(state.pendingOutputSuggestedName ?: "repacked.$pendingExt") },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                entry.path,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                RomInspector.formatBytes(entry.dataSize),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Icon(Icons.Default.Download, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Save ${state.pendingOutputSuggestedName ?: "Repacked .$pendingExt"}")
+                        }
+                    }
+
+                    if (state.romFsEntries.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Text(
+                            "Archive Entries (${state.romFsEntries.size} files — showing first 12)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        state.romFsEntries.take(12).forEach { entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    entry.path,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    RomInspector.formatBytes(entry.dataSize),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -185,55 +191,60 @@ fun TexturesScreen(
         }
 
         // Section 2: Game asset converter
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (filter.shows(Section.ASSET_CONVERTER)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Game Asset Converter", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Turns extracted game files into things you can open: textures → PNG, CWAV sound → WAV, binary XML → XML, sprite atlases → individual sprite PNGs, level/config files → TXT. Output is saved as a new folder; originals are never changed.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (state.extractedRomFsTreeUri != null) {
-                    FilledTonalButton(
-                        onClick = onConvertExtractedAssets,
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Game Asset Converter", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Turns extracted game files into things you can open: textures → PNG, CWAV sound → WAV, binary XML → XML, sprite atlases → individual sprite PNGs, level/config files → TXT. Output is saved as a new folder; originals are never changed.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (state.extractedRomFsTreeUri != null) {
+                        FilledTonalButton(
+                            onClick = onConvertExtractedAssets,
+                            enabled = !state.isBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Transform, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Convert Extracted RomFS")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { convertFolderPicker.launch(null) },
                         enabled = !state.isBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Transform, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Convert Extracted RomFS")
+                        Text("Pick Folder to Convert")
                     }
-                }
-                OutlinedButton(
-                    onClick = { convertFolderPicker.launch(null) },
-                    enabled = !state.isBusy,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Transform, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Pick Folder to Convert")
-                }
-                state.convertedAssetsDisplayPath?.let { path ->
-                    Text("Saved to: $path", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
-                }
-                state.convertedAssetsSummary?.let { summary ->
-                    Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    state.convertedAssetsDisplayPath?.let { path ->
+                        Text("Saved to: $path", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                    }
+                    state.convertedAssetsSummary?.let { summary ->
+                        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
 
-        LibraryCard(
-            title = "Emulator Texture Packs",
-            intro = "Install HD texture packs straight into your emulator's textures folder and switch them on or off per game.",
-            state = libraryState,
-            vm = libraryVm,
-            prefillId = prefillTitleId
-        )
+        if (filter.shows(Section.TEXTURE_PACKS)) {
+            LibraryCard(
+                title = "Emulator Texture Packs",
+                intro = "Install HD texture packs straight into your emulator's textures folder and switch them on or off per game.",
+                state = libraryState,
+                vm = libraryVm,
+                prefillId = prefillTitleId,
+                kinds = filter.libraryKinds(LibraryKind.Group.TEXTURES)
+            )
+        }
     }
 }

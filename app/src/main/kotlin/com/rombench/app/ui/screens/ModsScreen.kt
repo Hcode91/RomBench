@@ -17,6 +17,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rombench.app.ui.theme.AmberWarning
 import com.rombench.app.viewmodel.RomBenchUiState
+import com.rombench.app.ui.home.Section
+import com.rombench.app.ui.home.ToolFilter
+import com.rombench.app.viewmodel.LibraryKind
 import com.rombench.app.viewmodel.LibraryUiState
 import com.rombench.app.viewmodel.LibraryViewModel
 
@@ -29,7 +32,8 @@ fun ModsScreen(
     onExportOutput: (Uri) -> Unit,
     libraryState: LibraryUiState,
     libraryVm: LibraryViewModel,
-    prefillTitleId: String?
+    prefillTitleId: String?,
+    filter: ToolFilter = ToolFilter.ALL
 ) {
     val baseRomPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onPickBaseRom(uri)
@@ -52,67 +56,72 @@ fun ModsScreen(
     ) {
 
         // Section 1: IPS & BPS Patcher
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (filter.shows(Section.PATCHER)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text("IPS / BPS ROM Patcher", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Apply .ips (with RLE + truncation) and .bps (with CRC32 verification) patches directly on Android.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { baseRomPicker.launch(arrayOf("*/*")) },
-                        enabled = !state.isBusy,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(state.baseRomFile?.name ?: "1. Base ROM")
-                    }
-                    OutlinedButton(
-                        onClick = { patchPicker.launch(arrayOf("*/*")) },
-                        enabled = !state.isBusy,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(state.patchFile?.name ?: "2. Patch (.ips/.bps)")
-                    }
-                }
-
-                Button(
-                    onClick = onApplyPatch,
-                    enabled = !state.isBusy && state.baseRomFile != null && state.patchFile != null,
-                    modifier = Modifier.fillMaxWidth()
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.BuildCircle, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Apply Patch")
-                }
+                    Text("IPS / BPS ROM Patcher", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Apply .ips (with RLE + truncation) and .bps (with CRC32 verification) patches directly on Android.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-                if (state.pendingOutputFile != null && state.pendingOutputSuggestedName?.contains("_patched") == true) {
-                    FilledTonalButton(
-                        onClick = { outputCreator.launch(state.pendingOutputSuggestedName) },
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { baseRomPicker.launch(arrayOf("*/*")) },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(state.baseRomFile?.name ?: "1. Base ROM")
+                        }
+                        OutlinedButton(
+                            onClick = { patchPicker.launch(arrayOf("*/*")) },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(state.patchFile?.name ?: "2. Patch (.ips/.bps)")
+                        }
+                    }
+
+                    Button(
+                        onClick = onApplyPatch,
+                        enabled = !state.isBusy && state.baseRomFile != null && state.patchFile != null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null)
+                        Icon(Icons.Default.BuildCircle, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Save ${state.pendingOutputSuggestedName}")
+                        Text("Apply Patch")
+                    }
+
+                    if (state.pendingOutputFile != null && state.pendingOutputSuggestedName?.contains("_patched") == true) {
+                        FilledTonalButton(
+                            onClick = { outputCreator.launch(state.pendingOutputSuggestedName) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Save ${state.pendingOutputSuggestedName}")
+                        }
                     }
                 }
             }
         }
 
-        LibraryCard(
-            title = "LayeredFS Mod Manager",
-            intro = "Install and switch 3DS / Switch mods right inside your emulator's mods folder. Turning a mod off renames its folder so the emulator skips it; nothing is deleted.",
-            state = libraryState,
-            vm = libraryVm,
-            prefillId = prefillTitleId
-        )
+        if (filter.shows(Section.LAYEREDFS)) {
+            LibraryCard(
+                title = "LayeredFS Mod Manager",
+                intro = "Install and switch 3DS / Switch mods right inside your emulator's mods folder. Turning a mod off renames its folder so the emulator skips it; nothing is deleted.",
+                state = libraryState,
+                vm = libraryVm,
+                prefillId = prefillTitleId,
+                kinds = filter.libraryKinds(LibraryKind.Group.MODS)
+            )
+        }
     }
 }

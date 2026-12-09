@@ -39,8 +39,13 @@ fun ConverterScreen(
     onImportAesKeys: (Uri) -> Unit,
     onImportSeedDb: (Uri) -> Unit,
     onExportOutput: (Uri) -> Unit,
-    onClearLogs: () -> Unit
+    onClearLogs: () -> Unit,
+    filter: com.rombench.app.ui.home.ToolFilter = com.rombench.app.ui.home.ToolFilter.ALL
 ) {
+    val shownCaps = state.capabilities.filter { filter.converterAllowed(it.platform) }
+    LaunchedEffect(shownCaps, state.selectedConverterId) {
+        if (shownCaps.isNotEmpty() && shownCaps.none { it.id == state.selectedConverterId }) onSelectConverter(shownCaps.first().id)
+    }
     var showLogs by remember { mutableStateOf(false) }
 
     val inputPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -103,7 +108,7 @@ fun ConverterScreen(
             }
         }
 
-        state.capabilities.forEach { cap ->
+        shownCaps.forEach { cap ->
             val selected = cap.id == state.selectedConverterId
             Card(
                 onClick = { onSelectConverter(cap.id) },
@@ -150,7 +155,7 @@ fun ConverterScreen(
         }
 
         // 3DS Output Format & cia3ds-android NDK Decryptor Card
-        if (state.selectedConverterId == "cia_to_cci") {
+        if (state.selectedConverterId == "cia_to_cci" && shownCaps.any { it.id == "cia_to_cci" }) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()

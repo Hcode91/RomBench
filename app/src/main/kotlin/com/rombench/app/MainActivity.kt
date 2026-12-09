@@ -13,6 +13,11 @@ import androidx.compose.ui.graphics.Color
 import com.rombench.app.ui.home.HomeScreen
 import com.rombench.app.ui.home.SettingsScreen
 import com.rombench.app.ui.home.ToolId
+import com.rombench.app.ui.home.Systems
+import com.rombench.app.ui.home.ToolFilter
+import com.rombench.app.ui.home.filterFor
+import com.rombench.app.ui.home.Platform
+import com.rombench.core.inspector.ConsolePlatform
 import com.rombench.app.ui.home.ToolsScreen
 import com.rombench.app.ui.theme.VioletBright
 import androidx.activity.enableEdgeToEdge
@@ -68,6 +73,14 @@ fun RomBenchApp(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var selectedSystem by rememberSaveable { mutableIntStateOf(0) }
     var openTool by rememberSaveable { mutableStateOf<ToolId?>(null) }
+    // Which Home card opened the tool, as "system:utility" (utility -1 = whole platform). null = all tools.
+    var filterKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val toolFilter = filterKey?.let { key ->
+        if (key.startsWith("p:")) return@let runCatching { ToolFilter(Platform.valueOf(key.drop(2)), null) }.getOrNull()
+        val sys = Systems.getOrNull(key.substringBefore(':').toIntOrNull() ?: -1)
+        val util = sys?.utilities?.getOrNull(key.substringAfter(':').toIntOrNull() ?: -1)
+        sys?.let { filterFor(it, util) }
+    } ?: ToolFilter.ALL
 
     BackHandler(enabled = openTool != null || selectedTab != 0) {
         if (openTool != null) openTool = null else selectedTab = 0
@@ -85,7 +98,7 @@ fun RomBenchApp(
             val tool = openTool
             if (tool != null) {
                 TopAppBar(
-                    title = { Text(tool.title) },
+                    title = { Text(toolFilter.platform?.let { "${tool.title} · ${it.label}" } ?: tool.title, maxLines = 1) },
                     navigationIcon = {
                         IconButton(onClick = { openTool = null }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -182,7 +195,18 @@ fun RomBenchApp(
                             ToolId.INSPECT -> InspectorScreen(
                                 state = state,
                                 onInspectUri = viewModel::inspectUri,
-                                onNavigateTab = { n -> openTool = when (n) { 1 -> ToolId.CONVERT; 2 -> ToolId.ROMFS; else -> ToolId.MODS } }
+                                onNavigateTab = { n ->
+                                    // Narrow the next tool to the platform of the file just inspected.
+                                    filterKey = when (state.inspectedRom?.platform) {
+                                        ConsolePlatform.NINTENDO_3DS -> "p:N3DS"
+                                        ConsolePlatform.PSP -> "p:PSP"
+                                        ConsolePlatform.PS1_PS2 -> "p:PS"
+                                        ConsolePlatform.GAMECUBE, ConsolePlatform.WII -> "p:GC_WII"
+                                        ConsolePlatform.NINTENDO_SWITCH -> "p:SWITCH"
+                                        else -> null
+                                    }
+                                    openTool = when (n) { 1 -> ToolId.CONVERT; 2 -> ToolId.ROMFS; else -> ToolId.MODS }
+                                }
                             )
                             ToolId.CONVERT -> ConverterScreen(
                                 state = state,
@@ -195,7 +219,8 @@ fun RomBenchApp(
                                 onImportAesKeys = viewModel::importAesKeys,
                                 onImportSeedDb = viewModel::importSeedDb,
                                 onExportOutput = viewModel::exportPendingOutput,
-                                onClearLogs = viewModel::clearLogs
+                                onClearLogs = viewModel::clearLogs,
+                                filter = toolFilter
                             )
                             ToolId.ROMFS -> TexturesScreen(
                                 state = state,
@@ -206,6 +231,7 @@ fun RomBenchApp(
                                 libraryState = texLib,
                                 libraryVm = libraryViewModel,
                                 prefillTitleId = state.inspectedRom?.titleId,
+                                filter = toolFilter,
                                 onConvertExtractedAssets = viewModel::convertExtractedRomFsAssets,
                                 onConvertAssetsInTree = viewModel::convertAssetsInTree
                             )
@@ -218,7 +244,8 @@ fun RomBenchApp(
                                 onExportOutput = viewModel::exportPendingOutput,
                                 libraryState = modLib,
                                 libraryVm = libraryViewModel,
-                                prefillTitleId = state.inspectedRom?.titleId
+                                prefillTitleId = state.inspectedRom?.titleId,
+                                filter = toolFilter
                             )
 
                             }
@@ -229,12 +256,14 @@ fun RomBenchApp(
                             onSelectSystem = { selectedSystem = it },
                             onOpenUtility = { u ->
                                 u.converterId?.let(viewModel::selectConverter)
+                                val sys = Systems[selectedSystem.coerceIn(0, Systems.lastIndex)]
+                                filterKey = "${Systems.indexOf(sys)}:${sys.utilities.indexOf(u)}"
                                 openTool = u.tool
                             },
-                            onOpenTool = { openTool = it },
+                            onOpenTool = { filterKey = null; openTool = it },
                             onOpenSettings = { selectedTab = 2 }
                         )
-                        1 -> ToolsScreen(onOpenTool = { openTool = it })
+                        1 -> ToolsScreen(onOpenTool = { filterKey = null; openTool = it })
                         else -> SettingsScreen(
                             state = state,
                             onImportAesKeys = viewModel::importAesKeys,

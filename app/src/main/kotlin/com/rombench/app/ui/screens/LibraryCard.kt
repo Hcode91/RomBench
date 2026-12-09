@@ -33,9 +33,14 @@ fun LibraryCard(
     intro: String,
     state: LibraryUiState,
     vm: LibraryViewModel,
-    prefillId: String?
+    prefillId: String?,
+    kinds: List<LibraryKind> = LibraryKind.entries.filter { it.group == state.kind.group }
 ) {
     val group = state.kind.group
+    // Opened for one platform: switch to an emulator that belongs to it.
+    LaunchedEffect(kinds, state.kind) {
+        if (kinds.isNotEmpty() && state.kind !in kinds) vm.selectKind(kinds.first())
+    }
     val ctx = LocalContext.current
     var pendingZip by remember { mutableStateOf<Uri?>(null) }
     var pendingName by remember { mutableStateOf("") }
@@ -55,10 +60,14 @@ fun LibraryCard(
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(intro, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LibraryKind.entries.filter { it.group == group }.forEach { k ->
-                    FilterChip(selected = state.kind == k, onClick = { vm.selectKind(k) }, label = { Text(k.label) })
+            if (kinds.size > 1) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    kinds.forEach { k ->
+                        FilterChip(selected = state.kind == k, onClick = { vm.selectKind(k) }, label = { Text(k.label) })
+                    }
                 }
+            } else {
+                Text("Emulator: ${state.kind.label}", style = MaterialTheme.typography.titleSmall)
             }
             Text("Folder to pick: ${state.kind.folderHint}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
 
