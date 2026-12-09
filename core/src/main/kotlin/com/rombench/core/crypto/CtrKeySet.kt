@@ -107,7 +107,12 @@ class CtrKeySet(
                 if (hexVal.length != 32) continue
                 val bytes = hexToBytes(hexVal) ?: continue
 
-                if (keyName.equals("generator", ignoreCase = true)) {
+                if (keyName.equals("generator", ignoreCase = true) ||
+                    keyName.equals("generatorConstant", ignoreCase = true) ||
+                    keyName.equals("generator_constant", ignoreCase = true) ||
+                    keyName.equals("hardwareConstant", ignoreCase = true) ||
+                    keyName.equals("hardware_constant", ignoreCase = true)
+                ) {
                     generator = bytes
                     continue
                 }
