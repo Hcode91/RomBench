@@ -3,10 +3,17 @@ package com.rombench.core
 import com.rombench.core.converter.BatchZipProcessor
 import com.rombench.core.converter.CiaToCciConverter
 import com.rombench.core.converter.CsoConverter
+import com.rombench.core.crypto.CtrKeySet
+import com.rombench.core.crypto.NcchDecryptor
+import com.rombench.core.crypto.SeedDb
 import com.rombench.core.inspector.ConsolePlatform
 import com.rombench.core.inspector.RomFormat
 import com.rombench.core.inspector.RomInspector
 import com.rombench.core.inspector.TitleType3ds
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -297,5 +304,189 @@ class RomBenchCoreTest {
         val groupedDir = File(outDir, "psp_pack")
         assertEquals(2, groupedDir.listFiles()?.count { it.extension == "cso" })
     }
+
+    @Test
+    fun testEncryptedCiaWithSeedCryptoDecryption() {
+        // Synthetic test keys only (no real retail keys)
+        val aesKeysText = """
+            # Synthetic unit-test aes_keys.txt
+            generator=11223344556677889900AABBCCDDEEFF
+            common0=0102030405060708090A0B0C0D0E0F10
+            slot0x2CKeyX=A0A1A2A3A4A5A6A7A8A9AAABACADAEAF
+            slot0x1BKeyX=B0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF
+        """.trimIndent()
+        val keySet = CtrKeySet.parseAesKeysText(aesKeysText)
+        assertEquals(4, keySet.loadedKeyCount)
+
+        val titleIdLong = 0x0004000000ABCDEFL
+        val titleSeed = ByteArray(16) { (0x50 + it).toByte() }
+        // Build synthetic seeddb.bin (16-byte header + 1 x 32-byte entry)
+        val seedDbBytes = ByteArray(16 + 32)
+        val seedBuf = ByteBuffer.wrap(seedDbBytes).order(ByteOrder.LITTLE_ENDIAN)
+        seedBuf.putInt(0, 1)
+        seedBuf.putLong(16, titleIdLong)
+        System.arraycopy(titleSeed, 0, seedDbBytes, 24, 16)
+        val seedDb = SeedDb.parseBytes(seedDbBytes)
+        assertEquals(1, seedDb.size)
+        assertArrayEquals(titleSeed, seedDb.getSeed(titleIdLong))
+
+        // Build synthetic plaintext NCCH:
+        // 0x0000..0x01FF: NCCH header
+        // 0x0200..0x09FF: ExHeader (0x800 bytes)
+        // 0x0A00..0x11FF: ExeFS (0x800 bytes: 0x200 header + 0x200 icon + 0x400 .code)
+        // 0x1200..0x15FF: RomFS (0x400 bytes)
+        val ncchSize = 0x1600
+        val plainNcch = ByteArray(ncchSize)
+        val primaryKeyY = ByteArray(16) { (0xC0 + it).toByte() }
+        System.arraycopy(primaryKeyY, 0, plainNcch, 0, 16)
+        "NCCH".toByteArray().copyInto(plainNcch, 0x100)
+        val ncchBuf = ByteBuffer.wrap(plainNcch).order(ByteOrder.LITTLE_ENDIAN)
+        ncchBuf.putInt(0x104, ncchSize / 0x200)
+        ncchBuf.putLong(0x108, titleIdLong) // partitionId
+        ncchBuf.putShort(0x112, 2) // NCCH version 2
+        ncchBuf.putLong(0x118, titleIdLong) // programId
+        "CTR-P-TEST".toByteArray().copyInto(plainNcch, 0x150)
+        ncchBuf.putInt(0x180, 0x400) // exHeaderSize
+        plainNcch[0x18B] = 0x0B // crypto method 0x0B -> slot 0x1B
+        plainNcch[0x18F] = 0x20 // UsesSeedCrypto (NoCrypto bit 0x04 = 0)
+        ncchBuf.putInt(0x1A0, 0x0A00 / 0x200) // exefsOffset
+        ncchBuf.putInt(0x1A4, 0x0800 / 0x200) // exefsSize
+        ncchBuf.putInt(0x1B0, 0x1200 / 0x200) // romfsOffset
+        ncchBuf.putInt(0x1B4, 0x0400 / 0x200) // romfsSize
+
+        val expectedExHeader = ByteArray(0x800) { (0x11 + (it % 53)).toByte() }
+        System.arraycopy(expectedExHeader, 0, plainNcch, 0x200, 0x800)
+
+        // ExeFS header with "icon" (offset 0, size 0x200) and ".code" (offset 0x200, size 0x400)
+        val exefsHdr = ByteArray(0x200)
+        val exefsHdrBuf = ByteBuffer.wrap(exefsHdr).order(ByteOrder.LITTLE_ENDIAN)
+        "icon".toByteArray().copyInto(exefsHdr, 0)
+        exefsHdrBuf.putInt(8, 0)
+        exefsHdrBuf.putInt(12, 0x200)
+        ".code".toByteArray().copyInto(exefsHdr, 16)
+        exefsHdrBuf.putInt(24, 0x200)
+        exefsHdrBuf.putInt(28, 0x400)
+        System.arraycopy(exefsHdr, 0, plainNcch, 0x0A00, 0x200)
+
+        val expectedIcon = ByteArray(0x200) { (0x22 + (it % 41)).toByte() }
+        val expectedCode = ByteArray(0x400) { (0x33 + (it % 71)).toByte() }
+        val expectedRomFs = ByteArray(0x400) { (0x44 + (it % 89)).toByte() }
+        System.arraycopy(expectedIcon, 0, plainNcch, 0x0C00, 0x200)
+        System.arraycopy(expectedCode, 0, plainNcch, 0x0E00, 0x400)
+        System.arraycopy(expectedRomFs, 0, plainNcch, 0x1200, 0x400)
+
+        // Encrypt NCCH Layer 2 (AES-128-CTR)
+        val encNcch = plainNcch.copyOf()
+        val primaryKey = keySet.getNormalKey(0x2C, primaryKeyY)
+        val sha = MessageDigest.getInstance("SHA-256").apply {
+            update(primaryKeyY)
+            update(titleSeed)
+        }.digest().copyOfRange(0, 16)
+        val secondaryKey = keySet.getNormalKey(0x1B, sha)
+        val partIdBytes = plainNcch.copyOfRange(0x108, 0x110)
+
+        fun aesCtr(data: ByteArray, offset: Int, len: Int, key: ByteArray, ctr: ByteArray) {
+            val c = Cipher.getInstance("AES/CTR/NoPadding")
+            c.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(ctr))
+            val out = c.doFinal(data, offset, len)
+            System.arraycopy(out, 0, data, offset, len)
+        }
+
+        val exHdrCtr = NcchDecryptor.buildNcchCounter(2, partIdBytes, 1, 0x200)
+        aesCtr(encNcch, 0x200, 0x800, primaryKey, exHdrCtr)
+        val exefsCtr = NcchDecryptor.buildNcchCounter(2, partIdBytes, 2, 0x0A00)
+        // ExeFS header + icon use primaryKey
+        aesCtr(encNcch, 0x0A00, 0x400, primaryKey, exefsCtr)
+        // .code uses secondaryKey at block offset 0x400 / 16
+        aesCtr(encNcch, 0x0E00, 0x400, secondaryKey, NcchDecryptor.addCounter(exefsCtr, 0x400L / 16L))
+        val romfsCtr = NcchDecryptor.buildNcchCounter(2, partIdBytes, 3, 0x1200)
+        aesCtr(encNcch, 0x1200, 0x400, secondaryKey, romfsCtr)
+
+        // Encrypt CIA Layer 1 (AES-128-CBC with Title Key)
+        val titleKey = ByteArray(16) { (0x70 + it).toByte() }
+        val ciaIv = ByteArray(16) // contentIndex = 0
+        val ciaCipher = Cipher.getInstance("AES/CBC/NoPadding")
+        ciaCipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(titleKey, "AES"), IvParameterSpec(ciaIv))
+        val encCiaContent = ciaCipher.doFinal(encNcch)
+
+        // Build CIA Ticket (sigType 0x00010004 -> sigBody 0x13C, bodyStart = 0x140)
+        val ticketSize = 0x350
+        val ticket = ByteArray(ticketSize)
+        val tikBuf = ByteBuffer.wrap(ticket).order(ByteOrder.BIG_ENDIAN)
+        tikBuf.putInt(0, 0x00010004)
+        val tidBe = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN).putLong(titleIdLong).array()
+        System.arraycopy(tidBe, 0, ticket, 0x140 + 0x9C, 8)
+        ticket[0x140 + 0xB1] = 0 // commonKeyIndex = 0
+
+        val tikIv = ByteArray(16)
+        System.arraycopy(tidBe, 0, tikIv, 0, 8)
+        val tikCipher = Cipher.getInstance("AES/CBC/NoPadding")
+        tikCipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keySet.getCommonKey(0), "AES"), IvParameterSpec(tikIv))
+        val encTitleKey = tikCipher.doFinal(titleKey)
+        System.arraycopy(encTitleKey, 0, ticket, 0x140 + 0x7F, 16)
+
+        // Build CIA TMD (sigType 0x00010004 -> tmdHeaderStart = 0x140, 1 encrypted content chunk)
+        val tmdSize = 0x140 + 0xC4 + (64 * 36) + 48
+        val tmd = ByteArray(tmdSize)
+        val tmdBuf = ByteBuffer.wrap(tmd).order(ByteOrder.BIG_ENDIAN)
+        tmdBuf.putInt(0, 0x00010004)
+        tmdBuf.putLong(0x140 + 0x4C, titleIdLong)
+        tmdBuf.putShort(0x140 + 0x9E, 1)
+        val chunkOff = 0x140 + 0xC4 + (64 * 36)
+        tmdBuf.putInt(chunkOff, 0) // contentId
+        tmdBuf.putShort(chunkOff + 4, 0) // index = 0
+        tmdBuf.putShort(chunkOff + 6, 0x0001) // encrypted flag set
+        tmdBuf.putLong(chunkOff + 8, encCiaContent.size.toLong())
+
+        // Assemble CIA file
+        fun align64(n: Int) = (n + 63) and 63.inv()
+        val certSize = 0x100
+        val ciaFile = tempFolder.newFile("encrypted_seed.cia")
+        FileOutputStream(ciaFile).use { out ->
+            val hdr = ByteArray(0x2020)
+            val hdrBuf = ByteBuffer.wrap(hdr).order(ByteOrder.LITTLE_ENDIAN)
+            hdrBuf.putInt(0, 0x2020)
+            hdrBuf.putInt(8, certSize)
+            hdrBuf.putInt(12, ticketSize)
+            hdrBuf.putInt(16, tmdSize)
+            hdrBuf.putLong(24, encCiaContent.size.toLong())
+            out.write(hdr)
+            out.write(ByteArray(align64(0x2020) - 0x2020))
+            out.write(ByteArray(align64(certSize)))
+            out.write(ticket)
+            out.write(ByteArray(align64(ticketSize) - ticketSize))
+            out.write(tmd)
+            out.write(ByteArray(align64(tmdSize) - tmdSize))
+            out.write(encCiaContent)
+        }
+
+        // Convert with keySet + seedDb -> decrypted CCI!
+        val cciOut = tempFolder.newFile("decrypted_out.cci")
+        val res = CiaToCciConverter.convert(
+            ciaFile = ciaFile,
+            cciOutput = cciOut,
+            keySet = keySet,
+            seedDb = seedDb,
+            scratchDir = tempFolder.newFolder("dec_scratch")
+        )
+        assertEquals("0004000000ABCDEF", res.titleId)
+        assertEquals(1, res.partitionCount)
+        assertEquals(1, res.decryptedPartitions)
+
+        val inspected = RomInspector.inspect(cciOut)
+        assertEquals(ConsolePlatform.NINTENDO_3DS, inspected.platform)
+        assertEquals(RomFormat.CCI, inspected.format)
+        assertEquals("CTR-P-TEST", inspected.productCode)
+        assertEquals(false, inspected.isEncrypted)
+
+        // Verify decrypted ExHeader, icon, .code, and RomFS inside CCI at partition 0 (offset 0x4000)
+        val cciBytes = cciOut.readBytes()
+        val p0 = 0x4000
+        assertArrayEquals(expectedExHeader, cciBytes.copyOfRange(p0 + 0x200, p0 + 0xA00))
+        assertArrayEquals(expectedIcon, cciBytes.copyOfRange(p0 + 0xC00, p0 + 0xE00))
+        assertArrayEquals(expectedCode, cciBytes.copyOfRange(p0 + 0xE00, p0 + 0x1200))
+        assertArrayEquals(expectedRomFs, cciBytes.copyOfRange(p0 + 0x1200, p0 + 0x1600))
+    }
 }
+
 

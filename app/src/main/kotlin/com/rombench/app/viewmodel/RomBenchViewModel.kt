@@ -15,6 +15,8 @@ import com.rombench.core.converter.CiaToCciConverter
 import com.rombench.core.converter.ConverterCapability
 import com.rombench.core.converter.CsoConverter
 import com.rombench.core.converter.NativeToolRegistry
+import com.rombench.core.crypto.CtrKeySet
+import com.rombench.core.crypto.SeedDb
 import com.rombench.core.inspector.OutputFormat3ds
 import com.rombench.core.inspector.RomInfo
 import com.rombench.core.inspector.RomInspector
@@ -49,13 +51,16 @@ data class RomBenchUiState(
     val inspectedRom: RomInfo? = null,
     val inspectedFile: File? = null,
 
-    // Converter & cia3ds-android workflow
+    // Converter & 3DS decryption workflow
     val capabilities: List<ConverterCapability> = NativeToolRegistry.listCapabilities(),
     val selectedConverterId: String = "cia_to_cci",
     val selectedOutputFormat3ds: OutputFormat3ds = OutputFormat3ds.CCI,
     val batchGroupedSubfolder: Boolean = true,
     val cia3dsNativeAvailable: Boolean = Cia3dsBridge.isNativeAvailable,
+    val hasUserAesKeys: Boolean = false,
+    val aesKeyCount: Int = 0,
     val hasUserSeedDb: Boolean = false,
+    val seedCount: Int = 0,
     val pendingOutputFile: File? = null,
     val pendingOutputSuggestedName: String? = null,
     val lastBatchOutputDir: File? = null,
@@ -77,8 +82,23 @@ data class RomBenchUiState(
 
 class RomBenchViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val initialKeySet = runCatching {
+        val f = File(application.filesDir, "keys/aes_keys.txt")
+        if (f.exists() && f.length() > 0L) CtrKeySet.parseAesKeys(f) else null
+    }.getOrNull()
+
+    private val initialSeedDb = runCatching {
+        val f = Cia3dsBridge.getUserSeedDbFile(application)
+        if (f.exists() && f.length() > 0L) SeedDb.parse(f) else null
+    }.getOrNull()
+
     private val _uiState = MutableStateFlow(
-        RomBenchUiState(hasUserSeedDb = Cia3dsBridge.hasUserSeedDb(application))
+        RomBenchUiState(
+            hasUserAesKeys = initialKeySet != null && initialKeySet.loadedKeyCount > 0,
+            aesKeyCount = initialKeySet?.loadedKeyCount ?: 0,
+            hasUserSeedDb = initialSeedDb != null && initialSeedDb.size > 0,
+            seedCount = initialSeedDb?.size ?: 0
+        )
     )
     val uiState: StateFlow<RomBenchUiState> = _uiState.asStateFlow()
 
@@ -88,6 +108,20 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
 
     init {
         Cia3dsBridge.registerWithCoreRegistry()
+    }
+
+    private fun getUserAesKeysFile(): File = File(appContext.filesDir, "keys/aes_keys.txt")
+
+    private fun loadUserKeySetOrNull(): CtrKeySet? {
+        val file = getUserAesKeysFile()
+        if (!file.exists() || file.length() == 0L) return null
+        return CtrKeySet.parseAesKeys(file).takeIf { it.loadedKeyCount > 0 }
+    }
+
+    private fun loadUserSeedDbOrNull(): SeedDb? {
+        val file = Cia3dsBridge.getUserSeedDbFile(appContext)
+        if (!file.exists() || file.length() == 0L) return null
+        return SeedDb.parse(file)
     }
 
     fun clearBanner() {
@@ -127,18 +161,52 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(batchGroupedSubfolder = grouped) }
     }
 
+    fun importAesKeys(uri: Uri) {
+        runTask("Importing aes_keys.txt...") {
+            val temp = SafFileHelper.copyUriToWorkFile(appContext, uri, "keys_tmp")
+            val parsed = try {
+                CtrKeySet.parseAesKeys(temp)
+            } finally {
+                // Keep temp until copied below if valid
+            }
+            require(parsed.loadedKeyCount > 0) {
+                temp.delete()
+                "No valid 3DS AES keys found in file. Expected Citra/Azahar aes_keys.txt format (e.g. generator=..., slot0x2CKeyX=..., common0=...)."
+            }
+            val dest = getUserAesKeysFile()
+            dest.parentFile?.mkdirs()
+            temp.copyTo(dest, overwrite = true)
+            temp.delete()
+            LogStream.append("Imported aes_keys.txt (${parsed.loadedKeyCount} key entries loaded)")
+            _uiState.update {
+                it.copy(
+                    hasUserAesKeys = true,
+                    aesKeyCount = parsed.loadedKeyCount,
+                    lastSuccessMessage = "Imported aes_keys.txt (${parsed.loadedKeyCount} keys loaded)"
+                )
+            }
+        }
+    }
+
     fun importSeedDb(uri: Uri) {
         runTask("Importing seeddb.bin...") {
             val temp = SafFileHelper.copyUriToWorkFile(appContext, uri, "keys_tmp")
+            val parsed = try {
+                SeedDb.parse(temp)
+            } catch (e: Exception) {
+                temp.delete()
+                throw e
+            }
             val dest = Cia3dsBridge.getUserSeedDbFile(appContext)
             dest.parentFile?.mkdirs()
             temp.copyTo(dest, overwrite = true)
             temp.delete()
-            LogStream.append("Imported user seeddb.bin (${RomInspector.formatBytes(dest.length())})")
+            LogStream.append("Imported seeddb.bin (${parsed.size} title seeds, ${RomInspector.formatBytes(dest.length())})")
             _uiState.update {
                 it.copy(
                     hasUserSeedDb = true,
-                    lastSuccessMessage = "Imported seeddb.bin (${RomInspector.formatBytes(dest.length())})"
+                    seedCount = parsed.size,
+                    lastSuccessMessage = "Imported seeddb.bin (${parsed.size} title seeds)"
                 )
             }
         }
@@ -173,17 +241,27 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
                     if (!titleType.supportsCciOutput && outFormat3ds != OutputFormat3ds.CIA) {
                         LogStream.append("Note: ${titleType.displayName} (${info.titleId}) is non-cartridge content; .cia is recommended over .${outFormat3ds.extension}.")
                     }
+                    val keySet = loadUserKeySetOrNull()
+                    val seedDb = loadUserSeedDbOrNull()
+                    val decryptScratch = File(appContext.cacheDir, "cia_decrypt_tmp").apply { mkdirs() }
                     val targetExt = if (outFormat3ds == OutputFormat3ds.THREE_DS) "3ds" else "cci"
                     val outFile = File(outDir, "$baseName.$targetExt")
-                    val res = CiaToCciConverter.convert(inputFile, outFile) { p, msg ->
+                    val res = CiaToCciConverter.convert(
+                        ciaFile = inputFile,
+                        cciOutput = outFile,
+                        keySet = keySet,
+                        seedDb = seedDb,
+                        scratchDir = decryptScratch
+                    ) { p, msg ->
                         emitProgress(p, msg, "Converting ${inputFile.name}")
                     }
-                    LogStream.append("✓ Converted ${res.titleId} (${res.partitionCount} partition(s), ${RomInspector.formatBytes(res.outputSizeBytes)})")
+                    val decNote = if (res.decryptedPartitions > 0) ", decrypted ${res.decryptedPartitions} partition(s)" else ""
+                    LogStream.append("✓ Converted ${res.titleId} (${res.partitionCount} partition(s)$decNote, ${RomInspector.formatBytes(res.outputSizeBytes)})")
                     _uiState.update {
                         it.copy(
                             pendingOutputFile = outFile,
                             pendingOutputSuggestedName = "$baseName.$targetExt",
-                            lastSuccessMessage = "Converted ${res.titleId} (${res.partitionCount} partition(s), ${RomInspector.formatBytes(res.outputSizeBytes)})"
+                            lastSuccessMessage = "Converted ${res.titleId} (${res.partitionCount} partition(s)$decNote, ${RomInspector.formatBytes(res.outputSizeBytes)})"
                         )
                     }
                 }
@@ -271,6 +349,8 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
                 else -> setOf("cia", "3ds", "cci", "iso", "cso")
             }
 
+            val keySet = loadUserKeySetOrNull()
+            val seedDb = loadUserSeedDbOrNull()
             val batchResult = BatchZipProcessor.processZipLazily(
                 zipFile = zipFile,
                 outputDir = outRoot,
@@ -284,7 +364,13 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
                 when (converterId) {
                     "cia_to_cci" -> {
                         val dst = File(targetDir, "$stem.$outExt3ds")
-                        CiaToCciConverter.convert(extracted, dst)
+                        CiaToCciConverter.convert(
+                            ciaFile = extracted,
+                            cciOutput = dst,
+                            keySet = keySet,
+                            seedDb = seedDb,
+                            scratchDir = scratch
+                        )
                         dst
                     }
                     "cci_trim" -> {

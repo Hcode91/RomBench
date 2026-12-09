@@ -18,7 +18,7 @@
 | **ROM Inspector** | `.cia`, `.cci` / `.3ds` (NCSD), `.cxi` / `.cfa` (NCCH) | Built-in | Parses Title ID, product code, encryption state, partition count, RomFS offset/size, trimmable padding, and Title ID category (Game, Demo, Update, DLC, DSiWare, System). |
 | **CIA → CCI Converter** | `.cia` → `.cci` / `.3ds` | Built-in | Repacks decrypted 3DS CIA title contents into a bootable NCSD cartridge image for Azahar / Citra. |
 | **CCI / 3DS Trimmer** | `.cci`, `.3ds` | Built-in | Strips unused trailing `0xFF` cartridge padding while preserving all NCSD partitions. |
-| **Encrypted CIA/3DS Decryption** | Encrypted `.cia` / `.3ds` → `.cci` / `.3ds` / `.cia` | Optional NDK (`libcia3ds.so`) | Uses user-supplied `seeddb.bin` via `Cia3dsBridge` (compatible with Project_CTR `ctrtool` + `makerom` wrapper). |
+| **Encrypted CIA/NCCH Decryption** | Encrypted `.cia` → decrypted `.cci` / `.3ds` | Built-in (key-free) | Pure-Kotlin streaming AES-128-CBC (Title Key) + AES-128-CTR (NCCH, including 7.x/New3DS/9.6+ seed crypto) using user-supplied `aes_keys.txt` and `seeddb.bin`. Contains zero embedded keys. |
 | **RomFS Extractor & Repacker** | 3DS RomFS archives | Built-in | Reads, extracts, and fully repacks RomFS directory trees. |
 | **PICA200 Texture Codec** | `RGBA8`, `RGB8`, `RGB565`, `RGBA5551`, `RGBA4444`, `LA8`, `A8` | Built-in | Decodes and encodes 3DS PICA200 8×8 Morton-swizzled textures. |
 | **Custom Texture Pack Manager** | `.png`, `.dds`, `.ktx` (`load/textures/<TitleID>/`) | Built-in | Scans Azahar / Citra texture packs and imports/exports `.zip` archives with path-traversal protection. |

@@ -36,6 +36,7 @@ fun ConverterScreen(
     onSetBatchGrouped: (Boolean) -> Unit,
     onRunConversion: (Uri) -> Unit,
     onRunBatchZip: (Uri) -> Unit,
+    onImportAesKeys: (Uri) -> Unit,
     onImportSeedDb: (Uri) -> Unit,
     onExportOutput: (Uri) -> Unit,
     onClearLogs: () -> Unit
@@ -48,6 +49,10 @@ fun ConverterScreen(
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onRunBatchZip(uri)
+    }
+
+    val aesKeysPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImportAesKeys(uri)
     }
 
     val seedDbPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -165,15 +170,35 @@ fun ConverterScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val statusText = when {
+                            state.hasUserAesKeys && state.hasUserSeedDb ->
+                                "Built-in 3DS Decryptor: Ready (${state.aesKeyCount} keys + ${state.seedCount} seeds)"
+                            state.hasUserAesKeys ->
+                                "Built-in 3DS Decryptor: Ready (${state.aesKeyCount} keys; add seeddb.bin for 9.6+ seed titles)"
+                            else ->
+                                "Built-in 3DS Decryptor: Load aes_keys.txt for encrypted CIAs (decrypted CIAs work without keys)"
+                        }
                         Text(
-                            text = if (state.cia3dsNativeAvailable) {
-                                "libcia3ds NDK Decryptor: Active"
-                            } else {
-                                "libcia3ds NDK Decryptor: Not bundled (decrypted CIAs supported)"
-                            },
+                            text = statusText,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (state.cia3dsNativeAvailable) EmeraldSuccess else AmberWarning,
+                            color = if (state.hasUserAesKeys) EmeraldSuccess else AmberWarning,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { aesKeysPicker.launch(arrayOf("text/plain", "*/*")) },
+                        enabled = !state.isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Key, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (state.hasUserAesKeys) {
+                                "Replace User aes_keys.txt (${state.aesKeyCount} keys loaded)"
+                            } else {
+                                "Load User aes_keys.txt (For Encrypted CIAs)"
+                            }
                         )
                     }
 
@@ -184,7 +209,13 @@ fun ConverterScreen(
                     ) {
                         Icon(Icons.Default.Key, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (state.hasUserSeedDb) "Replace User seeddb.bin (Loaded)" else "Load User seeddb.bin (Optional)")
+                        Text(
+                            if (state.hasUserSeedDb) {
+                                "Replace User seeddb.bin (${state.seedCount} seeds loaded)"
+                            } else {
+                                "Load User seeddb.bin (For 9.6+ Seed Titles)"
+                            }
+                        )
                     }
                 }
             }

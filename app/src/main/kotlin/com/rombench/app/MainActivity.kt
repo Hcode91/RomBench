@@ -151,6 +151,7 @@ fun RomBenchApp(viewModel: RomBenchViewModel = viewModel()) {
                         onSetBatchGrouped = viewModel::setBatchGroupedSubfolder,
                         onRunConversion = viewModel::runConversion,
                         onRunBatchZip = viewModel::runBatchZipConversion,
+                        onImportAesKeys = viewModel::importAesKeys,
                         onImportSeedDb = viewModel::importSeedDb,
                         onExportOutput = viewModel::exportPendingOutput,
                         onClearLogs = viewModel::clearLogs

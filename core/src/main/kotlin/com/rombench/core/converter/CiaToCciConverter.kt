@@ -1,6 +1,10 @@
 package com.rombench.core.converter
 
+import com.rombench.core.crypto.CtrKeySet
+import com.rombench.core.crypto.NcchDecryptor
+import com.rombench.core.crypto.SeedDb
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -10,7 +14,8 @@ data class CiaConversionResult(
     val titleId: String,
     val partitionCount: Int,
     val outputSizeBytes: Long,
-    val warnings: List<String> = emptyList()
+    val warnings: List<String> = emptyList(),
+    val decryptedPartitions: Int = 0
 )
 
 data class TrimResult(
@@ -29,12 +34,17 @@ object CiaToCciConverter {
         val type: Int,
         val size: Long,
         val offsetInCia: Long
-    )
+    ) {
+        val isCiaEncrypted: Boolean get() = (type and 0x0001) != 0
+    }
 
     fun convert(
         ciaFile: File,
         cciOutput: File,
         allowEncrypted: Boolean = false,
+        keySet: CtrKeySet? = null,
+        seedDb: SeedDb? = null,
+        scratchDir: File? = null,
         listener: ProgressListener? = null
     ): CiaConversionResult {
         require(ciaFile.exists() && ciaFile.isFile) { "Input CIA file not found: ${ciaFile.absolutePath}" }
@@ -55,7 +65,7 @@ object CiaToCciConverter {
             val ticketSize = hdr.int.toLong() and 0xFFFFFFFFL
             val tmdSize = hdr.int.toLong() and 0xFFFFFFFFL
             hdr.int // metaSize
-            val totalContentSize = hdr.long
+            hdr.long // totalContentSize
 
             val certOffset = align64(archiveHeaderSize.toLong())
             val ticketOffset = certOffset + align64(certSize)
@@ -63,7 +73,7 @@ object CiaToCciConverter {
             val contentStartOffset = tmdOffset + align64(tmdSize)
 
             // Parse TMD (Big Endian)
-            listener?.onProgress(0.08f, "Reading TMD and content table...")
+            listener?.onProgress(0.06f, "Reading TMD and content table...")
             raf.seek(tmdOffset)
             val sigType = raf.readInt()
             val sigBodySize = when (sigType) {
@@ -95,11 +105,11 @@ object CiaToCciConverter {
                 val cSize = raf.readLong()
 
                 val isEncrypted = (cType and 0x0001) != 0
-                if (isEncrypted && !allowEncrypted) {
+                if (isEncrypted && keySet == null && !allowEncrypted) {
                     throw IllegalStateException(
-                        "CIA content partition #$cIndex is encrypted. Decrypt the CIA first (e.g. via GodMode9) before converting to .cci."
+                        "CIA content partition #$cIndex is encrypted. Load your aes_keys.txt (and seeddb.bin for 9.6+ seed titles) to decrypt on-device."
                     )
-                } else if (isEncrypted) {
+                } else if (isEncrypted && keySet == null) {
                     warnings += "Partition #$cIndex is marked encrypted; emulators may require AES keys."
                 }
 
@@ -111,6 +121,18 @@ object CiaToCciConverter {
                     offsetInCia = runningOffset
                 )
                 runningOffset += cSize
+            }
+
+            // Decrypt CIA Title Key from Ticket if any partition has Layer 1 encryption
+            val needsCiaLayer1 = chunks.any { it.isCiaEncrypted } && keySet != null
+            val titleKey: ByteArray? = if (needsCiaLayer1) {
+                listener?.onProgress(0.08f, "Decrypting CIA Title Key from Ticket...")
+                val ticketBytes = ByteArray(ticketSize.toInt())
+                raf.seek(ticketOffset)
+                raf.readFully(ticketBytes)
+                NcchDecryptor.decryptTitleKeyFromTicket(ticketBytes, keySet!!)
+            } else {
+                null
             }
 
             // Compute NCSD partition layout
@@ -127,7 +149,6 @@ object CiaToCciConverter {
             ncsdBuf.putLong(0x108, titleIdBigEndian)
 
             var currentMediaUnit = (NCSD_DATA_START_OFFSET / MEDIA_UNIT_SIZE).toInt()
-            val partitionOffsets = LongArray(chunks.size)
             val partitionPaddedSizes = LongArray(chunks.size)
 
             for ((idx, chunk) in chunks.withIndex()) {
@@ -135,7 +156,6 @@ object CiaToCciConverter {
                 val paddedSize = alignMediaUnit(chunk.size)
                 val sizeInUnits = (paddedSize / MEDIA_UNIT_SIZE).toInt()
 
-                partitionOffsets[idx] = currentMediaUnit * MEDIA_UNIT_SIZE
                 partitionPaddedSizes[idx] = paddedSize
 
                 ncsdBuf.putInt(0x120 + slot * 8, currentMediaUnit)
@@ -157,19 +177,15 @@ object CiaToCciConverter {
             cardInfo.putInt(0x000, -1) // Writable address = 0xFFFFFFFF (no save on card)
             cardInfo.putInt(0x004, 0)  // Card info bitmask
 
-            // Copy first NCCH header (0x100..0x1FF) into Card Info Header at 0x1000 if available
-            val firstChunk = chunks.first()
-            if (firstChunk.size >= 0x200) {
-                val ncchSigAndHeader = ByteArray(0x200)
-                raf.seek(firstChunk.offsetInCia)
-                raf.readFully(ncchSigAndHeader)
-                System.arraycopy(ncchSigAndHeader, 0x100, preamble, 0x1200, 0x100)
-            }
-
             // Stream output file
             cciOutput.parentFile?.mkdirs()
+            val workDir = (scratchDir ?: cciOutput.parentFile ?: File(System.getProperty("java.io.tmpdir")))
+                .apply { mkdirs() }
             val totalBytesToWrite = (currentMediaUnit * MEDIA_UNIT_SIZE).coerceAtLeast(NCSD_DATA_START_OFFSET)
             var bytesWritten = 0L
+            var decryptedCount = 0
+            var firstNcchHeaderCopied = false
+            var firstNcchHeaderBytes: ByteArray? = null
 
             FileOutputStream(cciOutput).use { out ->
                 out.write(preamble)
@@ -177,24 +193,119 @@ object CiaToCciConverter {
 
                 val buffer = ByteArray(1024 * 256)
                 for ((idx, chunk) in chunks.withIndex()) {
-                    listener?.onProgress(
-                        (bytesWritten.toFloat() / totalBytesToWrite.toFloat()).coerceIn(0.1f, 0.98f),
-                        "Writing partition ${idx + 1}/${chunks.size} (slot ${chunk.index})..."
-                    )
-                    raf.seek(chunk.offsetInCia)
-                    var remaining = chunk.size
-                    while (remaining > 0) {
-                        val toRead = minOf(remaining, buffer.size.toLong()).toInt()
-                        val read = raf.read(buffer, 0, toRead)
-                        if (read <= 0) break
-                        out.write(buffer, 0, read)
-                        remaining -= read
-                        bytesWritten += read
-                        listener?.onProgress(
-                            (bytesWritten.toFloat() / totalBytesToWrite.toFloat()).coerceIn(0.1f, 0.99f),
-                            "Writing partition ${idx + 1}/${chunks.size}..."
-                        )
+                    val baseFrac = (bytesWritten.toFloat() / totalBytesToWrite.toFloat()).coerceIn(0.1f, 0.95f)
+
+                    // Check if this partition needs Layer 1 (CIA) or Layer 2 (NCCH) decryption
+                    val needsNcchCheck = if (!chunk.isCiaEncrypted && chunk.size >= 0x200) {
+                        val peek = ByteArray(0x200)
+                        raf.seek(chunk.offsetInCia)
+                        raf.readFully(peek)
+                        val isNcch = peek.copyOfRange(0x100, 0x104).decodeToString() == "NCCH"
+                        val ncchEncrypted = isNcch && ((peek[0x18F].toInt() and 0x04) == 0)
+                        if (ncchEncrypted && keySet == null && !allowEncrypted) {
+                            throw IllegalStateException(
+                                "NCCH partition #${chunk.index} is encrypted. Load your aes_keys.txt (and seeddb.bin for 9.6+ seed titles) to decrypt on-device."
+                            )
+                        }
+                        ncchEncrypted && keySet != null
+                    } else {
+                        false
                     }
+
+                    val shouldDecryptPartition = (chunk.isCiaEncrypted && titleKey != null) || needsNcchCheck
+
+                    if (shouldDecryptPartition && keySet != null) {
+                        val tempNcch = File(workDir, "ncch_part_${chunk.index}_${System.nanoTime()}.tmp")
+                        try {
+                            if (chunk.isCiaEncrypted && titleKey != null) {
+                                NcchDecryptor.decryptCiaPartitionToFile(
+                                    ciaRaf = raf,
+                                    offsetInCia = chunk.offsetInCia,
+                                    size = chunk.size,
+                                    contentIndex = chunk.index,
+                                    titleKey = titleKey,
+                                    outFile = tempNcch
+                                ) { frac, msg ->
+                                    listener?.onProgress((baseFrac + frac * 0.25f).coerceIn(0.1f, 0.96f), msg)
+                                }
+                            } else {
+                                raf.seek(chunk.offsetInCia)
+                                FileOutputStream(tempNcch).use { tmpOut ->
+                                    var rem = chunk.size
+                                    while (rem > 0) {
+                                        val toRead = minOf(rem, buffer.size.toLong()).toInt()
+                                        val r = raf.read(buffer, 0, toRead)
+                                        if (r <= 0) break
+                                        tmpOut.write(buffer, 0, r)
+                                        rem -= r
+                                    }
+                                }
+                            }
+
+                            val ncchDecrypted = NcchDecryptor.decryptNcchInPlace(
+                                ncchFile = tempNcch,
+                                keySet = keySet,
+                                seedDb = seedDb
+                            ) { frac, msg ->
+                                listener?.onProgress((baseFrac + 0.25f + frac * 0.25f).coerceIn(0.1f, 0.97f), msg)
+                            }
+                            if (chunk.isCiaEncrypted || ncchDecrypted) {
+                                decryptedCount++
+                            }
+
+                            if (!firstNcchHeaderCopied && tempNcch.length() >= 0x200) {
+                                RandomAccessFile(tempNcch, "r").use { tmpRaf ->
+                                    val ncchHdr = ByteArray(0x100)
+                                    tmpRaf.seek(0x100)
+                                    tmpRaf.readFully(ncchHdr)
+                                    firstNcchHeaderBytes = ncchHdr
+                                    firstNcchHeaderCopied = true
+                                }
+                            }
+
+                            FileInputStream(tempNcch).use { tmpIn ->
+                                while (true) {
+                                    val r = tmpIn.read(buffer)
+                                    if (r <= 0) break
+                                    out.write(buffer, 0, r)
+                                    bytesWritten += r
+                                    listener?.onProgress(
+                                        (bytesWritten.toFloat() / totalBytesToWrite.toFloat()).coerceIn(0.1f, 0.99f),
+                                        "Writing decrypted partition ${idx + 1}/${chunks.size}..."
+                                    )
+                                }
+                            }
+                        } finally {
+                            tempNcch.delete()
+                        }
+                    } else {
+                        listener?.onProgress(
+                            baseFrac,
+                            "Writing partition ${idx + 1}/${chunks.size} (slot ${chunk.index})..."
+                        )
+                        if (!firstNcchHeaderCopied && chunk.size >= 0x200) {
+                            val ncchHdr = ByteArray(0x100)
+                            raf.seek(chunk.offsetInCia + 0x100)
+                            raf.readFully(ncchHdr)
+                            firstNcchHeaderBytes = ncchHdr
+                            firstNcchHeaderCopied = true
+                        }
+                        raf.seek(chunk.offsetInCia)
+                        var remaining = chunk.size
+                        while (remaining > 0) {
+                            val toRead = minOf(remaining, buffer.size.toLong()).toInt()
+                            val read = raf.read(buffer, 0, toRead)
+                            if (read <= 0) break
+                            out.write(buffer, 0, read)
+                            remaining -= read
+                            bytesWritten += read
+                            listener?.onProgress(
+                                (bytesWritten.toFloat() / totalBytesToWrite.toFloat()).coerceIn(0.1f, 0.99f),
+                                "Writing partition ${idx + 1}/${chunks.size}..."
+                            )
+                        }
+                    }
+
                     val padding = (partitionPaddedSizes[idx] - chunk.size).toInt()
                     if (padding > 0) {
                         out.write(ByteArray(padding))
@@ -203,12 +314,21 @@ object CiaToCciConverter {
                 }
             }
 
+            // Patch first decrypted NCCH header (0x100..0x1FF) into NCSD Card Info Header at 0x1200
+            firstNcchHeaderBytes?.let { hdrSlice ->
+                RandomAccessFile(cciOutput, "rw").use { outRaf ->
+                    outRaf.seek(0x1200)
+                    outRaf.write(hdrSlice)
+                }
+            }
+
             listener?.onProgress(1.0f, "Conversion complete (${chunks.size} partitions)")
             return CiaConversionResult(
                 titleId = titleIdHex,
                 partitionCount = chunks.size,
                 outputSizeBytes = cciOutput.length(),
-                warnings = warnings
+                warnings = warnings,
+                decryptedPartitions = decryptedCount
             )
         }
     }
