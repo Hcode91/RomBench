@@ -32,12 +32,19 @@ class CtrKeySet(
     }
 
     fun getCommonKey(index: Int): ByteArray {
-        commonKeys[index]?.let { return it.copyOf() }
-        val keyX = keyXMap[0x3D]
-            ?: error("Missing common$index (or slot0x3DKeyX) in aes_keys.txt")
         val keyY = commonKeyYs[index]
-            ?: error("Missing common$index (or slot0x3DKeyY$index) in aes_keys.txt")
-        return scramble(keyX, keyY)
+        val keyX = keyXMap[0x3D]
+        if (keyX != null && keyY != null && generator != null) {
+            return scramble(keyX, keyY)
+        }
+        commonKeys[index]?.let { return it.copyOf() }
+        if (keyY != null && keyX == null) {
+            error("Found common$index in aes_keys.txt, but slot0x3DKeyX is missing (required to derive Common Key $index).")
+        }
+        if (keyY != null && generator == null) {
+            error("Found common$index in aes_keys.txt, but 'generator' is missing (required to derive Common Key $index).")
+        }
+        error("Missing common$index (or slot0x3DKeyY$index) in aes_keys.txt")
     }
 
     fun getKeyX(slot: Int): ByteArray {
@@ -92,7 +99,7 @@ class CtrKeySet(
             val commonY = mutableMapOf<Int, ByteArray>()
 
             for (rawLine in content.lineSequence()) {
-                val line = rawLine.substringBefore('#').trim()
+                val line = rawLine.removePrefix("\uFEFF").substringBefore('#').trim()
                 if (line.isEmpty() || '=' !in line) continue
                 val (kRaw, vRaw) = line.split('=', limit = 2)
                 val keyName = kRaw.trim()
@@ -105,9 +112,10 @@ class CtrKeySet(
                     continue
                 }
 
+                // In Citra / Azahar / GodMode9 aes_keys.txt, common0..common5 are slot 0x3D KeyY values
                 val commonMatch = COMMON_KEY_REGEX.matchEntire(keyName)
                 if (commonMatch != null) {
-                    common[commonMatch.groupValues[1].toInt()] = bytes
+                    commonY[commonMatch.groupValues[1].toInt()] = bytes
                     continue
                 }
 

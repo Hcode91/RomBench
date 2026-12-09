@@ -309,14 +309,15 @@ class RomBenchCoreTest {
     fun testEncryptedCiaWithSeedCryptoDecryption() {
         // Synthetic test keys only (no real retail keys)
         val aesKeysText = """
-            # Synthetic unit-test aes_keys.txt
+            # Synthetic unit-test aes_keys.txt (Citra/Azahar format: common0 is slot 0x3D KeyY)
             generator=11223344556677889900AABBCCDDEEFF
+            slot0x3DKeyX=D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF
             common0=0102030405060708090A0B0C0D0E0F10
             slot0x2CKeyX=A0A1A2A3A4A5A6A7A8A9AAABACADAEAF
             slot0x1BKeyX=B0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF
         """.trimIndent()
         val keySet = CtrKeySet.parseAesKeysText(aesKeysText)
-        assertEquals(4, keySet.loadedKeyCount)
+        assertEquals(5, keySet.loadedKeyCount)
 
         val titleIdLong = 0x0004000000ABCDEFL
         val titleSeed = ByteArray(16) { (0x50 + it).toByte() }
