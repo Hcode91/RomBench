@@ -159,8 +159,8 @@ fun RomBenchApp(viewModel: RomBenchViewModel = viewModel()) {
                     2 -> TexturesScreen(
                         state = state,
                         onLoadRomFs = viewModel::loadRomFs,
-                        onExtractRomFs = viewModel::extractCurrentRomFs,
-                        onRepackRomFs = viewModel::repackExtractedRomFs,
+                        onExtractRomFsToTree = viewModel::extractCurrentRomFsToTree,
+                        onRepackRomFsFromTree = viewModel::repackRomFsFromTree,
                         onExportOutput = viewModel::exportPendingOutput,
                         onSelectProfile = viewModel::selectTextureProfile,
                         onImportTexturePackZip = viewModel::importTexturePackZip

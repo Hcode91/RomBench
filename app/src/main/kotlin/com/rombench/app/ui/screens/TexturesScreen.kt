@@ -24,8 +24,8 @@ import com.rombench.core.textures.EmulatorTextureProfile
 fun TexturesScreen(
     state: RomBenchUiState,
     onLoadRomFs: (Uri) -> Unit,
-    onExtractRomFs: () -> Unit,
-    onRepackRomFs: () -> Unit,
+    onExtractRomFsToTree: (Uri) -> Unit,
+    onRepackRomFsFromTree: (Uri?) -> Unit,
     onExportOutput: (Uri) -> Unit,
     onSelectProfile: (EmulatorTextureProfile) -> Unit,
     onImportTexturePackZip: (Uri, String) -> Unit
@@ -34,6 +34,14 @@ fun TexturesScreen(
 
     val romFsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onLoadRomFs(uri)
+    }
+
+    val extractFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) onExtractRomFsToTree(uri)
+    }
+
+    val repackFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) onRepackRomFsFromTree(uri)
     }
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -66,7 +74,7 @@ fun TexturesScreen(
             ) {
                 Text("3DS RomFS Extractor & Repacker", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Load a decrypted .cci / .3ds / .cxi or standalone .romfs to browse, extract, and repack directly back into a bootable .cci or .romfs.",
+                    "Load a decrypted .cci / .3ds / .cxi or standalone .romfs, extract to any folder on your device to edit files, then repack straight back into a bootable .cci or .romfs.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -76,6 +84,14 @@ fun TexturesScreen(
                         "Source: ${loc.kind.label} • ${loc.sourceFile.name}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                state.extractedRomFsDisplayPath?.let { path ->
+                    Text(
+                        "Extracted to: $path",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
                     )
                 }
 
@@ -90,24 +106,38 @@ fun TexturesScreen(
                         Text("Load .cci / .romfs")
                     }
                     OutlinedButton(
-                        onClick = onExtractRomFs,
+                        onClick = { extractFolderPicker.launch(null) },
                         enabled = !state.isBusy && state.romFsLocation != null,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Extract All")
+                        Text("Extract to Folder")
                     }
                 }
 
-                if (state.extractedRomFsDir != null) {
-                    val isCciSource = state.romFsLocation?.kind == com.rombench.core.textures.RomFsSourceKind.NCSD_CCI
-                    FilledTonalButton(
-                        onClick = onRepackRomFs,
+                if (state.romFsLocation != null) {
+                    val isCciSource = state.romFsLocation.kind == com.rombench.core.textures.RomFsSourceKind.NCSD_CCI
+                    val targetLabel = if (isCciSource) ".cci" else ".romfs"
+
+                    if (state.extractedRomFsTreeUri != null) {
+                        FilledTonalButton(
+                            onClick = { onRepackRomFsFromTree(null) },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Archive, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Repack Extracted Folder → $targetLabel")
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { repackFolderPicker.launch(null) },
                         enabled = !state.isBusy,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Archive, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isCciSource) "Repack Modified RomFS → .cci" else "Repack Modified Directory → .romfs")
+                        Text("Pick Modified Folder → $targetLabel")
                     }
                 }
 

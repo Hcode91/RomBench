@@ -73,6 +73,9 @@ data class RomBenchUiState(
     val romFsLocation: RomFsLocation? = null,
     val romFsEntries: List<RomFsEntry> = emptyList(),
     val extractedRomFsDir: File? = null,
+    val extractedRomFsTreeUri: Uri? = null,
+    val extractedRomFsSubFolder: String? = null,
+    val extractedRomFsDisplayPath: String? = null,
     val selectedTextureProfile: EmulatorTextureProfile = EmulatorTextureProfile.AZAHAR_CITRA,
     val texturePacks: List<TexturePackSummary> = emptyList(),
 
@@ -431,66 +434,112 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
                     romFsLocation = location,
                     romFsEntries = entries,
                     extractedRomFsDir = null,
+                    extractedRomFsTreeUri = null,
+                    extractedRomFsSubFolder = null,
+                    extractedRomFsDisplayPath = null,
                     lastSuccessMessage = "Loaded ${location.kind.label} with ${entries.size} RomFS files"
                 )
             }
         }
     }
 
-    fun extractCurrentRomFs() {
+    fun extractCurrentRomFsToTree(targetTreeUri: Uri) {
         val loc = _uiState.value.romFsLocation ?: return
-        runTask("Extracting RomFS...", useForegroundService = true) {
-            val extractDir = File(appContext.filesDir, "extracted_romfs/${loc.sourceFile.nameWithoutExtension}")
-            if (extractDir.exists()) extractDir.deleteRecursively()
-            val count = RomFsArchive.extractAll(loc.sourceFile, extractDir, loc.level3Offset) { p, msg ->
-                emitProgress(p, msg, "Extracting RomFS")
-            }
-            LogStream.append("Extracted $count files to ${extractDir.name}")
-            _uiState.update {
-                it.copy(
-                    extractedRomFsDir = extractDir,
-                    lastSuccessMessage = "Extracted $count files to ${extractDir.name}"
-                )
+        runTask("Extracting RomFS to selected folder...", useForegroundService = true) {
+            SafFileHelper.tryTakePersistablePermission(appContext, targetTreeUri)
+            val tempExtractDir = File(appContext.cacheDir, "romfs_extract_tmp_${System.nanoTime()}")
+            try {
+                val count = RomFsArchive.extractAll(loc.sourceFile, tempExtractDir, loc.level3Offset) { p, msg ->
+                    emitProgress(p * 0.45f, msg, "Extracting RomFS")
+                }
+                val subFolderName = "${loc.sourceFile.nameWithoutExtension}_romfs"
+                val (exportedCount, _) = SafFileHelper.copyDirectoryToTreeUri(
+                    context = appContext,
+                    sourceDir = tempExtractDir,
+                    targetTreeUri = targetTreeUri,
+                    subFolderName = subFolderName
+                ) { p, msg ->
+                    emitProgress(0.45f + p * 0.55f, msg, "Exporting RomFS to folder")
+                }
+                val parentName = SafFileHelper.getTreeDisplayName(appContext, targetTreeUri)
+                val displayPath = "$parentName/$subFolderName"
+                LogStream.append("✓ Extracted $exportedCount/$count files to $displayPath")
+                _uiState.update {
+                    it.copy(
+                        extractedRomFsTreeUri = targetTreeUri,
+                        extractedRomFsSubFolder = subFolderName,
+                        extractedRomFsDisplayPath = displayPath,
+                        lastSuccessMessage = "Extracted $exportedCount files to $displayPath"
+                    )
+                }
+            } finally {
+                tempExtractDir.deleteRecursively()
             }
         }
     }
 
-    fun repackExtractedRomFs() {
-        val srcDir = _uiState.value.extractedRomFsDir ?: return
-        val loc = _uiState.value.romFsLocation
-        runTask("Repacking RomFS...", useForegroundService = true) {
-            if (loc != null && loc.kind == RomFsSourceKind.NCSD_CCI) {
-                val outFile = File(appContext.cacheDir, "convert_out/${loc.sourceFile.nameWithoutExtension}_repacked.cci")
-                val scratch = File(appContext.cacheDir, "romfs_repack_tmp").apply { mkdirs() }
-                val res = CciRomFsManager.repackCciWithRomFs(
-                    originalCci = loc.sourceFile,
-                    modifiedRomFsDir = srcDir,
-                    outputCci = outFile,
-                    scratchDir = scratch
-                ) { p, msg ->
-                    emitProgress(p, msg, "Repacking .cci")
-                }
-                LogStream.append("✓ Repacked .cci (${res.partitionCount} partition(s), ${RomInspector.formatBytes(res.outputSizeBytes)})")
-                _uiState.update {
-                    it.copy(
-                        pendingOutputFile = outFile,
-                        pendingOutputSuggestedName = outFile.name,
-                        lastSuccessMessage = "Repacked ${outFile.name} (${RomInspector.formatBytes(res.outputSizeBytes)})"
-                    )
-                }
+    fun repackRomFsFromTree(pickedTreeUri: Uri? = null) {
+        val loc = _uiState.value.romFsLocation ?: return
+        val parentTreeUri = pickedTreeUri ?: _uiState.value.extractedRomFsTreeUri ?: return
+        val subFolderName = if (pickedTreeUri == null) _uiState.value.extractedRomFsSubFolder else null
+
+        runTask("Reading modified RomFS folder...", useForegroundService = true) {
+            SafFileHelper.tryTakePersistablePermission(appContext, parentTreeUri)
+            val rootDoc = androidx.documentfile.provider.DocumentFile.fromTreeUri(appContext, parentTreeUri)
+                ?: error("Cannot access selected RomFS folder.")
+            val sourceDoc = if (subFolderName != null) {
+                rootDoc.findFile(subFolderName)?.takeIf { it.isDirectory }
+                    ?: error("Subfolder '$subFolderName' no longer exists in the selected folder.")
             } else {
-                val outFile = File(appContext.cacheDir, "convert_out/${srcDir.name}_repacked.romfs")
-                val count = RomFsArchive.packDirectory(srcDir, outFile) { p, msg ->
-                    emitProgress(p, msg, "Repacking RomFS")
+                rootDoc
+            }
+
+            val scratchInputDir = File(appContext.cacheDir, "romfs_repack_in_${System.nanoTime()}")
+            val scratchWorkDir = File(appContext.cacheDir, "romfs_repack_tmp").apply { mkdirs() }
+            try {
+                val fileCount = SafFileHelper.copyDocumentTreeToDirectory(
+                    context = appContext,
+                    sourceDoc = sourceDoc,
+                    targetDir = scratchInputDir
+                ) { p, msg ->
+                    emitProgress(p * 0.35f, msg, "Reading modified RomFS")
                 }
-                LogStream.append("✓ Repacked $count files into ${outFile.name}")
-                _uiState.update {
-                    it.copy(
-                        pendingOutputFile = outFile,
-                        pendingOutputSuggestedName = outFile.name,
-                        lastSuccessMessage = "Repacked $count files into ${outFile.name}"
-                    )
+                LogStream.append("Read $fileCount modified file(s) from ${sourceDoc.name ?: "folder"}")
+
+                if (loc.kind == RomFsSourceKind.NCSD_CCI) {
+                    val outFile = File(appContext.cacheDir, "convert_out/${loc.sourceFile.nameWithoutExtension}_repacked.cci")
+                    val res = CciRomFsManager.repackCciWithRomFs(
+                        originalCci = loc.sourceFile,
+                        modifiedRomFsDir = scratchInputDir,
+                        outputCci = outFile,
+                        scratchDir = scratchWorkDir
+                    ) { p, msg ->
+                        emitProgress(0.35f + p * 0.65f, msg, "Repacking .cci")
+                    }
+                    LogStream.append("✓ Repacked .cci (${res.partitionCount} partition(s), ${RomInspector.formatBytes(res.outputSizeBytes)})")
+                    _uiState.update {
+                        it.copy(
+                            pendingOutputFile = outFile,
+                            pendingOutputSuggestedName = outFile.name,
+                            lastSuccessMessage = "Repacked ${outFile.name} (${RomInspector.formatBytes(res.outputSizeBytes)})"
+                        )
+                    }
+                } else {
+                    val outFile = File(appContext.cacheDir, "convert_out/${loc.sourceFile.nameWithoutExtension}_repacked.romfs")
+                    val count = RomFsArchive.packDirectory(scratchInputDir, outFile) { p, msg ->
+                        emitProgress(0.35f + p * 0.65f, msg, "Repacking RomFS")
+                    }
+                    LogStream.append("✓ Repacked $count files into ${outFile.name}")
+                    _uiState.update {
+                        it.copy(
+                            pendingOutputFile = outFile,
+                            pendingOutputSuggestedName = outFile.name,
+                            lastSuccessMessage = "Repacked $count files into ${outFile.name}"
+                        )
+                    }
                 }
+            } finally {
+                scratchInputDir.deleteRecursively()
             }
         }
     }
