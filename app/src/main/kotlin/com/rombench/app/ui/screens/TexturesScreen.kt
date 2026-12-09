@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,7 +29,9 @@ fun TexturesScreen(
     onRepackRomFsFromTree: (Uri?) -> Unit,
     onExportOutput: (Uri) -> Unit,
     onSelectProfile: (EmulatorTextureProfile) -> Unit,
-    onImportTexturePackZip: (Uri, String) -> Unit
+    onImportTexturePackZip: (Uri, String) -> Unit,
+    onConvertExtractedAssets: () -> Unit = {},
+    onConvertAssetsInTree: (Uri) -> Unit = {}
 ) {
     var titleIdInput by remember { mutableStateOf(state.layeredFsTitleId) }
 
@@ -42,6 +45,10 @@ fun TexturesScreen(
 
     val repackFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) onRepackRomFsFromTree(uri)
+    }
+
+    val convertFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) onConvertAssetsInTree(uri)
     }
 
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -181,7 +188,51 @@ fun TexturesScreen(
             }
         }
 
-        // Section 2: Multi-Emulator Custom Texture Packs
+        // Section 2: Game asset converter
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Game Asset Converter", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Turns extracted game files into things you can open: textures → PNG, CWAV sound → WAV, binary XML → XML, sprite atlases → individual sprite PNGs, level/config files → TXT. Output is saved as a new folder; originals are never changed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (state.extractedRomFsTreeUri != null) {
+                    FilledTonalButton(
+                        onClick = onConvertExtractedAssets,
+                        enabled = !state.isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Transform, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Convert Extracted RomFS")
+                    }
+                }
+                OutlinedButton(
+                    onClick = { convertFolderPicker.launch(null) },
+                    enabled = !state.isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Transform, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Pick Folder to Convert")
+                }
+                state.convertedAssetsDisplayPath?.let { path ->
+                    Text("Saved to: $path", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                }
+                state.convertedAssetsSummary?.let { summary ->
+                    Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
+        // Section 3: Multi-Emulator Custom Texture Packs
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
             modifier = Modifier.fillMaxWidth()

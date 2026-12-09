@@ -62,6 +62,20 @@
 
 ---
 
+### Game Asset Converter (Textures tab)
+Converts an extracted RomFS (or any folder) into viewable files. Files are recognised by content, not extension. Output is written as a new folder (`<name>_converted`, or `RomBench_converted` inside a picked folder); originals are never changed. A `REPORT.txt` lists every file and what happened to it.
+
+| Input | Output | Notes |
+| :--- | :--- | :--- |
+| Gamelion Claw `.n3ds` textures (`N3DS` magic) | `.png` | Header: texture w/h, visible w/h, bytes per pixel (3 = RGB8, 4 = RGBA8); LZ11-compressed PICA200 Morton tiles stored bottom-up. Cropped to the visible area. |
+| CWAV audio (any extension, e.g. `.adpcm`) | `.wav` | PCM8, PCM16 and DSP-ADPCM, any channel count. IMA-ADPCM is copied raw for now. |
+| Claw binary XML (`.xml.bin`) | `.xml` | Fonts, text strings, level scripts. String table + token stream (start/attrs/text/end); checked to end at EOF with the header's element count. |
+| Claw sprite atlas (`name.bin` beside `name.n3ds`) | `name_atlas.json` + `name_sprites/…/*.png` | Each sprite is rebuilt from its pieces, including pieces stored rotated in the atlas. |
+| Plain-text files (`.lvl`, `.nfo`, `.cst`, logs) | `.txt` | Copied with `.txt` added so phone viewers open them. |
+| PICA200 shader (`DVLB`), anything else | copied unchanged | Listed in `REPORT.txt`. |
+
+Checked against *10-in-1 Arcade Collection* (CTR-N-JAQE): all 527 textures, 144 sounds, 31 XML files and 7 atlases convert with no failures, and the Kotlin output matches an independent Python decoder byte-for-byte. Stereo music decodes with left/right correlation ≈ 0.9996, which only happens when DSP-ADPCM decoding is correct. Unit tests use synthetic fixtures only.
+
 ## Architecture
 
 - **`:core`** — Pure Kotlin/JVM library with zero Android dependencies and fast JVM unit tests (`core/src/test/.../RomBenchCoreTest.kt`):
