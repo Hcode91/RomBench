@@ -20,9 +20,11 @@ import java.util.zip.ZipOutputStream
 import com.rombench.core.patcher.BpsPatcher
 import com.rombench.core.patcher.IpsPatcher
 import com.rombench.core.patcher.LayeredFsManager
+import com.rombench.core.textures.CciRomFsManager
 import com.rombench.core.textures.Pica200Format
 import com.rombench.core.textures.Pica200TextureCodec
 import com.rombench.core.textures.RomFsArchive
+import com.rombench.core.textures.RomFsSourceKind
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -493,6 +495,95 @@ class RomBenchCoreTest {
         assertArrayEquals(expectedCode, cciBytes.copyOfRange(p0 + 0xE00, p0 + 0x1200))
         assertArrayEquals(expectedRomFs, cciBytes.copyOfRange(p0 + 0x1200, p0 + 0x1600))
     }
+
+    @Test
+    fun testCciDirectRomFsExtractAndRepack() {
+        val scratch = tempFolder.newFolder("cci_romfs_scratch")
+        val origRomFsSrc = tempFolder.newFolder("orig_romfs_src")
+        File(origRomFsSrc, "textures/hero.bin").apply {
+            parentFile.mkdirs()
+            writeBytes(ByteArray(128) { it.toByte() })
+        }
+        File(origRomFsSrc, "text/msg.txt").apply {
+            parentFile.mkdirs()
+            writeText("Original dialog")
+        }
+
+        // Build initial IVFC RomFS
+        val origIvfc = tempFolder.newFile("orig.ivfc")
+        val ivfcRes = CciRomFsManager.buildIvfcRomFs(origRomFsSrc, origIvfc, scratch)
+        val ivfcBytes = origIvfc.readBytes()
+
+        // Build Partition 0 NCCH (decrypted, NoCrypto=0x04) with RomFS at offset 0x400
+        val romFsOffInNcch = 0x400
+        val part0Size = romFsOffInNcch + ((ivfcBytes.size + 0x1FF) and 0x1FF.inv())
+        val part0 = ByteArray(part0Size)
+        "NCCH".toByteArray().copyInto(part0, 0x100)
+        val ncchBuf = ByteBuffer.wrap(part0).order(ByteOrder.LITTLE_ENDIAN)
+        ncchBuf.putInt(0x104, part0Size / 0x200)
+        ncchBuf.putLong(0x118, 0x0004000000112233L)
+        "CTR-P-RMFS".toByteArray().copyInto(part0, 0x150)
+        part0[0x18F] = 0x04 // NoCrypto (decrypted)
+        ncchBuf.putInt(0x1B0, romFsOffInNcch / 0x200)
+        ncchBuf.putInt(0x1B4, (part0Size - romFsOffInNcch) / 0x200)
+        ncchBuf.putInt(0x1B8, (ivfcRes.hashRegionSizeBytes / 0x200).toInt())
+        System.arraycopy(ivfcRes.hashRegionSha256, 0, part0, 0x1E0, 0x20)
+        System.arraycopy(ivfcBytes, 0, part0, romFsOffInNcch, ivfcBytes.size)
+
+        // Build secondary Partition 1 (e.g. Manual CFA) to verify preservation
+        val part1 = ByteArray(0x400) { 0x5A.toByte() }
+        "NCCH".toByteArray().copyInto(part1, 0x100)
+
+        // Assemble decrypted CCI
+        val cciFile = tempFolder.newFile("game_with_romfs.cci")
+        val preamble = ByteArray(0x4000)
+        "NCSD".toByteArray().copyInto(preamble, 0x100)
+        val ncsdBuf = ByteBuffer.wrap(preamble).order(ByteOrder.LITTLE_ENDIAN)
+        val part0Units = part0Size / 0x200
+        val part1Units = part1.size / 0x200
+        ncsdBuf.putInt(0x104, 0x20 + part0Units + part1Units)
+        ncsdBuf.putLong(0x108, 0x0004000000112233L)
+        ncsdBuf.putInt(0x120, 0x20)
+        ncsdBuf.putInt(0x124, part0Units)
+        ncsdBuf.putInt(0x128, 0x20 + part0Units)
+        ncsdBuf.putInt(0x12C, part1Units)
+        FileOutputStream(cciFile).use { out ->
+            out.write(preamble)
+            out.write(part0)
+            out.write(part1)
+        }
+
+        // 1. Locate & extract directly from .cci
+        val loc = CciRomFsManager.locateRomFs(cciFile)
+        assertEquals(RomFsSourceKind.NCSD_CCI, loc.kind)
+        val extractedDir = tempFolder.newFolder("extracted_from_cci")
+        val count = RomFsArchive.extractAll(cciFile, extractedDir, loc.level3Offset)
+        assertEquals(2, count)
+        assertEquals("Original dialog", File(extractedDir, "text/msg.txt").readText())
+
+        // 2. Modify & add files, then repack straight back into a new .cci
+        File(extractedDir, "text/msg.txt").writeText("Modded dialog — RomBench!")
+        File(extractedDir, "textures/new_logo.bin").writeBytes(ByteArray(5000) { (it % 251).toByte() })
+
+        val repackedCci = tempFolder.newFile("game_repacked.cci")
+        val repackRes = CciRomFsManager.repackCciWithRomFs(cciFile, extractedDir, repackedCci, scratch)
+        assertEquals(2, repackRes.partitionCount)
+
+        // 3. Re-inspect repacked .cci and re-extract RomFS to verify integrity
+        val info = RomInspector.inspect(repackedCci)
+        assertEquals(RomFormat.CCI, info.format)
+        assertEquals("CTR-P-RMFS", info.productCode)
+        assertEquals(false, info.isEncrypted)
+        assertEquals("2", info.details["Partitions"])
+
+        val repackedLoc = CciRomFsManager.locateRomFs(repackedCci)
+        val verifyDir = tempFolder.newFolder("verify_repacked_cci")
+        val verifyCount = RomFsArchive.extractAll(repackedCci, verifyDir, repackedLoc.level3Offset)
+        assertEquals(3, verifyCount)
+        assertEquals("Modded dialog — RomBench!", File(verifyDir, "text/msg.txt").readText())
+        assertEquals(5000L, File(verifyDir, "textures/new_logo.bin").length())
+    }
 }
+
 
 

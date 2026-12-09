@@ -19,7 +19,7 @@
 | **CIA → CCI Converter** | `.cia` → `.cci` / `.3ds` | Built-in | Repacks decrypted 3DS CIA title contents into a bootable NCSD cartridge image for Azahar / Citra. |
 | **CCI / 3DS Trimmer** | `.cci`, `.3ds` | Built-in | Strips unused trailing `0xFF` cartridge padding while preserving all NCSD partitions. |
 | **Encrypted CIA/NCCH Decryption** | Encrypted `.cia` → decrypted `.cci` / `.3ds` | Built-in (key-free) | Pure-Kotlin streaming AES-128-CBC (Title Key) + AES-128-CTR (NCCH, including 7.x/New3DS/9.6+ seed crypto) using user-supplied `aes_keys.txt` and `seeddb.bin`. Contains zero embedded keys. |
-| **RomFS Extractor & Repacker** | 3DS RomFS archives | Built-in | Reads, extracts, and fully repacks RomFS directory trees. |
+| **RomFS Extractor & Repacker** | Decrypted `.cci` / `.3ds` / `.cxi` & standalone `.romfs` | Built-in | Reads/extracts RomFS directly from `.cci`/`.3ds`/`.cxi`/`.romfs` and repacks modified directories back into bootable `.cci` images (with full 3-level SHA-256 IVFC hash trees) or `.romfs`. |
 | **PICA200 Texture Codec** | `RGBA8`, `RGB8`, `RGB565`, `RGBA5551`, `RGBA4444`, `LA8`, `A8` | Built-in | Decodes and encodes 3DS PICA200 8×8 Morton-swizzled textures. |
 | **Custom Texture Pack Manager** | `.png`, `.dds`, `.ktx` (`load/textures/<TitleID>/`) | Built-in | Scans Azahar / Citra texture packs and imports/exports `.zip` archives with path-traversal protection. |
 | **LayeredFS Mod Manager** | Azahar/Citra (`load/mods/<TitleID>/`), Luma3DS (`luma/titles/<TitleID>/`) | Built-in | Enables/disables per-Title-ID mods (`.disabled` suffix) and detects file-level conflicts. |

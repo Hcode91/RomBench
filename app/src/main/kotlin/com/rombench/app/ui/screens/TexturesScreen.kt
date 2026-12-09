@@ -66,10 +66,18 @@ fun TexturesScreen(
             ) {
                 Text("3DS RomFS Extractor & Repacker", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Browse, extract, modify textures/assets, and repack Nintendo 3DS RomFS archives (plus built-in PICA200 Morton texture codec).",
+                    "Load a decrypted .cci / .3ds / .cxi or standalone .romfs to browse, extract, and repack directly back into a bootable .cci or .romfs.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                state.romFsLocation?.let { loc ->
+                    Text(
+                        "Source: ${loc.kind.label} • ${loc.sourceFile.name}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -79,11 +87,11 @@ fun TexturesScreen(
                     ) {
                         Icon(Icons.Default.Unarchive, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Load .romfs")
+                        Text("Load .cci / .romfs")
                     }
                     OutlinedButton(
                         onClick = onExtractRomFs,
-                        enabled = !state.isBusy && state.romFsFile != null,
+                        enabled = !state.isBusy && state.romFsLocation != null,
                         modifier = Modifier.weight(1f)
                     ) {
                         Text("Extract All")
@@ -91,6 +99,7 @@ fun TexturesScreen(
                 }
 
                 if (state.extractedRomFsDir != null) {
+                    val isCciSource = state.romFsLocation?.kind == com.rombench.core.textures.RomFsSourceKind.NCSD_CCI
                     FilledTonalButton(
                         onClick = onRepackRomFs,
                         enabled = !state.isBusy,
@@ -98,18 +107,19 @@ fun TexturesScreen(
                     ) {
                         Icon(Icons.Default.Archive, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Repack Modified Directory → .romfs")
+                        Text(if (isCciSource) "Repack Modified RomFS → .cci" else "Repack Modified Directory → .romfs")
                     }
                 }
 
-                if (state.pendingOutputFile?.extension == "romfs") {
+                val pendingExt = state.pendingOutputFile?.extension?.lowercase()
+                if (pendingExt == "romfs" || (pendingExt == "cci" && state.pendingOutputSuggestedName?.contains("_repacked") == true)) {
                     OutlinedButton(
-                        onClick = { outputCreator.launch(state.pendingOutputSuggestedName ?: "repacked.romfs") },
+                        onClick = { outputCreator.launch(state.pendingOutputSuggestedName ?: "repacked.$pendingExt") },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Save Repacked .romfs")
+                        Text("Save ${state.pendingOutputSuggestedName ?: "Repacked .$pendingExt"}")
                     }
                 }
 
