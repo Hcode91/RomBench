@@ -1,31 +1,93 @@
 # RomBench — Android Emulation Utility Toolkit
 
-A native Android (**Kotlin + Jetpack Compose + Material 3**) toolkit for multi-console emulation workflows: ROM inspection, format conversion, RomFS / texture extraction & repacking, ROM patching, and LayeredFS mod management.
+[![Android CI](https://github.com/Hcode91/RomBench/actions/workflows/build.yml/badge.svg)](https://github.com/Hcode91/RomBench/actions/workflows/build.yml)
+
+**RomBench** is a native Android (**Kotlin + Jetpack Compose + Material 3**) toolkit for multi-console emulation workflows: ROM inspection, format conversion, RomFS & texture extraction/repacking, ROM patching, and LayeredFS mod management — designed to run on-device with Android Scoped Storage (Storage Access Framework).
+
+---
+
+## Supported Tools by Platform
+
+> **Backend legend:**
+> - **Built-in** — Pure Kotlin/JVM implementation; works out of the box on all Android ABIs with no external binaries.
+> - **Optional NDK** — Extensible native bridge (`NativeToolBridge` / JNI); activates automatically when the corresponding `.so` library is bundled in `jniLibs/`.
+
+### Nintendo 3DS
+| Tool | Formats / Scope | Backend | Notes |
+| :--- | :--- | :--- | :--- |
+| **ROM Inspector** | `.cia`, `.cci` / `.3ds` (NCSD), `.cxi` / `.cfa` (NCCH) | Built-in | Parses Title ID, product code, encryption state, partition count, RomFS offset/size, trimmable padding, and Title ID category (Game, Demo, Update, DLC, DSiWare, System). |
+| **CIA → CCI Converter** | `.cia` → `.cci` / `.3ds` | Built-in | Repacks decrypted 3DS CIA title contents into a bootable NCSD cartridge image for Azahar / Citra. |
+| **CCI / 3DS Trimmer** | `.cci`, `.3ds` | Built-in | Strips unused trailing `0xFF` cartridge padding while preserving all NCSD partitions. |
+| **Encrypted CIA/3DS Decryption** | Encrypted `.cia` / `.3ds` → `.cci` / `.3ds` / `.cia` | Optional NDK (`libcia3ds.so`) | Uses user-supplied `seeddb.bin` via `Cia3dsBridge` (compatible with Project_CTR `ctrtool` + `makerom` wrapper). |
+| **RomFS Extractor & Repacker** | 3DS RomFS archives | Built-in | Reads, extracts, and fully repacks RomFS directory trees. |
+| **PICA200 Texture Codec** | `RGBA8`, `RGB8`, `RGB565`, `RGBA5551`, `RGBA4444`, `LA8`, `A8` | Built-in | Decodes and encodes 3DS PICA200 8×8 Morton-swizzled textures. |
+| **Custom Texture Pack Manager** | `.png`, `.dds`, `.ktx` (`load/textures/<TitleID>/`) | Built-in | Scans Azahar / Citra texture packs and imports/exports `.zip` archives with path-traversal protection. |
+| **LayeredFS Mod Manager** | Azahar/Citra (`load/mods/<TitleID>/`), Luma3DS (`luma/titles/<TitleID>/`) | Built-in | Enables/disables per-Title-ID mods (`.disabled` suffix) and detects file-level conflicts. |
+
+### PlayStation Portable (PSP)
+| Tool | Formats / Scope | Backend | Notes |
+| :--- | :--- | :--- | :--- |
+| **ROM Inspector** | `.cso` (CISO v1), ISO-9660 `.iso` | Built-in | Reads uncompressed size, compression ratio, block size, CISO version/alignment, and ISO Volume ID. |
+| **ISO → CSO Compressor** | `.iso` → `.cso` | Built-in | Compresses PSP ISO-9660 disc images into CISO v1 using raw Deflate blocks (automatically stores incompressible blocks raw). |
+| **CSO → ISO Decompressor** | `.cso` → `.iso` | Built-in | Restores CISO v1 archives back to standard uncompressed `.iso` images. |
+| **Custom Texture Pack Manager** | `.png`, `.zim`, `.dds` (`PSP/TEXTURES/<GameID>/`) | Built-in | Scans PPSSPP texture packs and imports/exports `.zip` archives. |
+
+### PlayStation 1 & PlayStation 2 (PS1 / PS2)
+| Tool | Formats / Scope | Backend | Notes |
+| :--- | :--- | :--- | :--- |
+| **ROM Inspector** | `.chd` (MAME CHD v5), ISO-9660 `.iso` | Built-in | Parses CHD version, header/hunk/logical sizes, codecs, map/metadata offsets, and ISO-9660 Volume ID. |
+| **Custom Texture Pack Manager** | `.png`, `.dds` (`textures/<Serial>/replacements/`) | Built-in | Scans PCSX2 / DuckStation texture replacement packs and imports/exports `.zip` archives. |
+| **ISO / CUE / GDI → CHD** | `.iso`, `.cue`, `.gdi` → `.chd` | Optional NDK (`libchdman`) | Plugin hook registered in `NativeToolRegistry` for LZMA/FLAC/Zstd hunk encoding. |
+
+### Nintendo GameCube & Wii
+| Tool | Formats / Scope | Backend | Notes |
+| :--- | :--- | :--- | :--- |
+| **ROM Inspector** | GameCube `.iso`, Wii `.iso`, `.rvz`, `.wia` | Built-in | Identifies GameCube/Wii disc magic, Game ID, internal title, and RVZ/WIA format version. |
+| **Custom Texture Pack Manager** | `.png`, `.dds` (`Load/Textures/<GameID>/`) | Built-in | Scans Dolphin texture packs and imports/exports `.zip` archives. |
+| **ISO / GCM / WBFS → RVZ** | `.iso`, `.gcm`, `.wbfs` → `.rvz` | Optional NDK (`libdolphin_tool`) | Plugin hook registered in `NativeToolRegistry` for Dolphin RVZ lossless disc compression. |
+
+### Nintendo Switch
+| Tool | Formats / Scope | Backend | Notes |
+| :--- | :--- | :--- | :--- |
+| **ROM Inspector** | `.nsp` (PFS0), `.xci` | Built-in | Parses PFS0 embedded file count & string table size, and XCI cartridge capacity (1 GB – 32 GB). |
+| **LayeredFS Mod Manager** | Atmosphere / Switch emulators (`atmosphere/contents/<TitleID>/`) | Built-in | Per-Title-ID mod toggling and file-level conflict detection. |
+
+### Cross-Platform / Universal Tools
+| Tool | Formats / Scope | Backend | Notes |
+| :--- | :--- | :--- | :--- |
+| **IPS Patcher** | `.ips` (Apply & Create) | Built-in | Supports standard records, RLE hunks, and optional 3-byte truncation. |
+| **BPS Patcher** | `.bps` (BPS1 Apply) | Built-in | Full CRC32 integrity verification for source ROM, patched target ROM, and patch file. |
+| **Lazy Batch `.zip` Processor** | `.zip` archives containing supported ROMs | Built-in | Extracts and converts one archive entry at a time, immediately deleting temporary files to minimize device storage pressure. |
+| **Android App Utilities** | Scoped Storage, Background Execution | Built-in | Storage Access Framework (`OpenDocument` / `CreateDocument`), `ConversionForegroundService` for long-running jobs, free-space pre-checks, and live log streaming. |
+
+---
 
 ## Architecture
 
-- **`:core`** (Pure Kotlin/JVM library — zero Android dependencies, fast JVM unit tests):
-  - `com.rombench.core.inspector.RomInspector`: Detects and parses headers for **Nintendo 3DS** (`.cia`, `.cci`/`.3ds`, `.cxi`/`.cfa`), **GameCube / Wii** (`.iso`, `.rvz`, `.wia`), **PS1 / PS2 / PSP** (`.iso`, `.cso`, `.chd`), and **Nintendo Switch** (`.nsp`, `.xci`).
-  - `com.rombench.core.converter.CiaToCciConverter`: Pure-Kotlin `.cia` → `.cci` (NCSD) converter and `.cci`/`.3ds` padding trimmer.
-  - `com.rombench.core.converter.CsoConverter`: Pure-Kotlin PSP `.iso` ↔ `.cso` (CISO v1) compressor & decompressor.
-  - `com.rombench.core.converter.NativeToolBridge`: Extensible plugin interface for optional C++/Rust NDK libraries (`libchdman`, `libdolphin_tool`, `libxdelta3`).
-  - `com.rombench.core.textures.RomFsArchive`: 3DS RomFS archive reader, extractor, and full directory repacker.
-  - `com.rombench.core.textures.Pica200TextureCodec`: 3DS PICA200 8x8 Morton-swizzled texture decoder/encoder (`RGBA8`, `RGB8`, `RGB565`, `RGBA5551`, `RGBA4444`, `LA8`, `A8`).
-  - `com.rombench.core.textures.TexturePackManager`: Multi-emulator custom texture pack scanner and zip importer/exporter (Azahar/Citra, Dolphin, PPSSPP, PCSX2/DuckStation).
-  - `com.rombench.core.patcher.IpsPatcher` & `BpsPatcher`: Pure-Kotlin `.ips` (apply + create, RLE + truncation) and `.bps` (apply with full CRC32 verification) patchers.
-  - `com.rombench.core.patcher.LayeredFsManager`: Per-Title-ID LayeredFS mod toggling and file-level conflict detection (3DS & Switch).
-- **`:app`** (Android Jetpack Compose Material 3 UI):
-  - Scoped-storage compatible via Storage Access Framework (`OpenDocument` / `CreateDocument`).
-  - 4 tabs: **Inspect**, **Convert**, **Textures**, **Mods**.
+- **`:core`** — Pure Kotlin/JVM library with zero Android dependencies and fast JVM unit tests (`core/src/test/.../RomBenchCoreTest.kt`):
+  - `com.rombench.core.inspector`: `RomInspector`, `TitleType3ds`
+  - `com.rombench.core.converter`: `CiaToCciConverter`, `CsoConverter`, `BatchZipProcessor`, `NativeToolBridge` / `NativeToolRegistry`
+  - `com.rombench.core.textures`: `RomFsArchive`, `Pica200TextureCodec`, `TexturePackManager`
+  - `com.rombench.core.patcher`: `IpsPatcher`, `BpsPatcher`, `LayeredFsManager`
+- **`:app`** — Android Jetpack Compose + Material 3 application (`minSdk = 26`, `targetSdk = 35`):
+  - 4 primary tabs: **Inspect**, **Convert**, **Textures**, **Mods**
+  - `Cia3dsBridge` for optional native `libcia3ds.so` integration
+  - `ConversionForegroundService`, `SafFileHelper`, `SpaceCheck`, and `LogStream`
+
+---
 
 ## Building & Testing
 
+Requires **JDK 17+** and **Gradle 8.8** (with Android SDK `compileSdk = 35`).
+
 ```bash
-# Run all :core unit tests
+# Run all :core JVM unit tests
 gradle :core:test
 
-# Build the Android debug APK
+# Assemble the Android debug APK
 gradle :app:assembleDebug
 ```
 
-Output APK: `app/build/outputs/apk/debug/app-debug.apk`
+Debug APK output path: `app/build/outputs/apk/debug/app-debug.apk`
+
+CI builds run automatically on pushes and pull requests to `main` (and manually via `workflow_dispatch`) in [`.github/workflows/build.yml`](.github/workflows/build.yml), publishing `app-debug-apk` as a workflow artifact.
