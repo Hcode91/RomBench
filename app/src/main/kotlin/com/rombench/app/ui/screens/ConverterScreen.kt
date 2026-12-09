@@ -35,7 +35,7 @@ fun ConverterScreen(
     onSelectOutputFormat3ds: (OutputFormat3ds) -> Unit,
     onSetBatchGrouped: (Boolean) -> Unit,
     onRunConversion: (Uri) -> Unit,
-    onRunBatchZip: (Uri) -> Unit,
+    onRunBatchZip: (Uri, Uri) -> Unit,
     onImportAesKeys: (Uri) -> Unit,
     onImportSeedDb: (Uri) -> Unit,
     onExportOutput: (Uri) -> Unit,
@@ -47,8 +47,17 @@ fun ConverterScreen(
         if (uri != null) onRunConversion(uri)
     }
 
+    var batchZip by remember { mutableStateOf<Uri?>(null) }
+    val batchFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        val zip = batchZip
+        if (tree != null && zip != null) onRunBatchZip(zip, tree)
+        batchZip = null
+    }
     val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onRunBatchZip(uri)
+        if (uri != null) {
+            batchZip = uri
+            batchFolderPicker.launch(null)
+        }
     }
 
     val aesKeysPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -253,7 +262,7 @@ fun ConverterScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "Group batch .zip outputs in subfolder",
+                "Batch: pick the .zip, then the folder to save results in. Put each result in its own subfolder:",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -282,7 +291,7 @@ fun ConverterScreen(
             ) {
                 Icon(Icons.Default.Build, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(18.dp))
                 Text(
-                    "Register a NativeToolBridge NDK implementation in NativeToolRegistry to enable ${activeCap.name}.",
+                    "${activeCap.name} isn't included in this version of RomBench yet.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = AmberWarning
                 )

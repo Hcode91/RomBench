@@ -345,14 +345,15 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
      * Lazy batch .zip converter inspired by cia3ds-android: extracts one ROM entry at a time
      * to minimize cache pressure, converts it, and writes outputs to app storage.
      */
-    fun runBatchZipConversion(zipUri: Uri) {
+    fun runBatchZipConversion(zipUri: Uri, outputTreeUri: Uri) {
         val converterId = _uiState.value.selectedConverterId
         val grouped = _uiState.value.batchGroupedSubfolder
         val outExt3ds = if (_uiState.value.selectedOutputFormat3ds == OutputFormat3ds.THREE_DS) "3ds" else "cci"
 
         runTask("Scanning .zip archive...", useForegroundService = true) {
             val zipFile = SafFileHelper.copyUriToWorkFile(appContext, zipUri, "batch_zip")
-            val outRoot = File(appContext.filesDir, "batch_outputs").apply { mkdirs() }
+            SafFileHelper.tryTakePersistablePermission(appContext, outputTreeUri)
+            val outRoot = File(appContext.cacheDir, "batch_out_${System.nanoTime()}").apply { mkdirs() }
             val scratch = File(appContext.cacheDir, "batch_scratch").apply { mkdirs() }
 
             val allowedExts = when (converterId) {
@@ -406,14 +407,26 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
                 }
             }
 
-            val singleOut = batchResult.items.singleOrNull { it.success }?.outputFile
-            _uiState.update {
-                it.copy(
-                    lastBatchOutputDir = outRoot,
-                    pendingOutputFile = singleOut ?: it.pendingOutputFile,
-                    pendingOutputSuggestedName = singleOut?.name ?: it.pendingOutputSuggestedName,
-                    lastSuccessMessage = "Batch complete: ${batchResult.succeeded}/${batchResult.totalMatched} converted (${batchResult.failed} failed)"
-                )
+            try {
+                val produced = outRoot.walkTopDown().count { it.isFile }
+                var saved = 0
+                val folderName = "${zipFile.nameWithoutExtension}_converted"
+                if (produced > 0) {
+                    saved = SafFileHelper.copyDirectoryToTreeUri(appContext, outRoot, outputTreeUri, folderName) { p, msg ->
+                        emitProgress(p, msg, "Saving batch results")
+                    }.first
+                }
+                val where = "${SafFileHelper.getTreeDisplayName(appContext, outputTreeUri)}/$folderName"
+                LogStream.append("✓ Saved $saved file(s) to $where")
+                _uiState.update {
+                    it.copy(
+                        lastSuccessMessage = "Batch complete: ${batchResult.succeeded}/${batchResult.totalMatched} converted (${batchResult.failed} failed)" +
+                            if (saved > 0) " • saved to $where" else ""
+                    )
+                }
+            } finally {
+                outRoot.deleteRecursively()
+                zipFile.delete()
             }
         }
     }

@@ -21,8 +21,8 @@
 | **Encrypted CIA/NCCH Decryption** | Encrypted `.cia` → decrypted `.cci` / `.3ds` | Built-in (key-free) | Pure-Kotlin streaming AES-128-CBC (Title Key) + AES-128-CTR (NCCH, including 7.x/New3DS/9.6+ seed crypto) using user-supplied `aes_keys.txt` and `seeddb.bin`. Contains zero embedded keys. |
 | **RomFS Extractor & Repacker** | Decrypted `.cci` / `.3ds` / `.cxi` & standalone `.romfs` | Built-in | Reads/extracts RomFS directly from `.cci`/`.3ds`/`.cxi`/`.romfs` and repacks modified directories back into bootable `.cci` images (with full 3-level SHA-256 IVFC hash trees) or `.romfs`. |
 | **PICA200 Texture Codec** | `RGBA8`, `RGB8`, `RGB565`, `RGBA5551`, `RGBA4444`, `LA8`, `A8` | Built-in | Decodes and encodes 3DS PICA200 8×8 Morton-swizzled textures. |
-| **Custom Texture Pack Manager** | `.png`, `.dds`, `.ktx` (`load/textures/<TitleID>/`) | Built-in | Scans Azahar / Citra texture packs and imports/exports `.zip` archives with path-traversal protection. |
-| **LayeredFS Mod Manager** | Azahar/Citra (`load/mods/<TitleID>/`), Luma3DS (`luma/titles/<TitleID>/`) | Built-in | Enables/disables per-Title-ID mods (`.disabled` suffix) and detects file-level conflicts. |
+| **Texture Pack Manager** | `.zip` → Azahar `load/textures/<TitleID>/` | Built-in | Works in the emulator's real folder (you pick it once). Install packs from `.zip` and switch them on/off per game. |
+| **LayeredFS Mod Manager** | Azahar/Citra (`load/mods/<TitleID>/`), Luma3DS (`luma/titles/<TitleID>/`) | Built-in | Works in the emulator's real mods folder. Install mods from `.zip`, keep several versions per game and switch which one is on. Off = folder renamed `<TitleID>.<Name>.disabled`; nothing is deleted. |
 
 ### PlayStation Portable (PSP)
 | Tool | Formats / Scope | Backend | Notes |
@@ -57,7 +57,7 @@
 | :--- | :--- | :--- | :--- |
 | **IPS Patcher** | `.ips` (Apply & Create) | Built-in | Supports standard records, RLE hunks, and optional 3-byte truncation. |
 | **BPS Patcher** | `.bps` (BPS1 Apply) | Built-in | Full CRC32 integrity verification for source ROM, patched target ROM, and patch file. |
-| **Lazy Batch `.zip` Processor** | `.zip` archives containing supported ROMs | Built-in | Extracts and converts one archive entry at a time, immediately deleting temporary files to minimize device storage pressure. |
+| **Lazy Batch `.zip` Processor** | `.zip` archives containing supported ROMs | Built-in | Converts one entry at a time, then saves every result to a folder you pick (`<zip name>_converted`). |
 | **Android App Utilities** | Scoped Storage, Background Execution | Built-in | Storage Access Framework (`OpenDocument` / `CreateDocument`), `ConversionForegroundService` for long-running jobs, free-space pre-checks, and live log streaming. |
 
 ---

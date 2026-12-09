@@ -37,6 +37,7 @@ import com.rombench.app.ui.screens.TexturesScreen
 import com.rombench.app.ui.theme.RomBenchTheme
 import com.rombench.app.ui.theme.EmeraldSuccess
 import com.rombench.app.viewmodel.BrowserViewModel
+import com.rombench.app.viewmodel.LibraryViewModel
 import com.rombench.app.viewmodel.RomBenchViewModel
 
 private data class NavTab(val label: String, val icon: ImageVector)
@@ -57,8 +58,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RomBenchApp(
     viewModel: RomBenchViewModel = viewModel(),
-    browserViewModel: BrowserViewModel = viewModel()
+    browserViewModel: BrowserViewModel = viewModel(),
+    libraryViewModel: LibraryViewModel = viewModel()
 ) {
+    val modLib by libraryViewModel.mods.collectAsState()
+    val texLib by libraryViewModel.textures.collectAsState()
     val state by viewModel.uiState.collectAsState()
     val logLines by viewModel.logLines.collectAsState()
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -199,8 +203,9 @@ fun RomBenchApp(
                                 onExtractRomFsToTree = viewModel::extractCurrentRomFsToTree,
                                 onRepackRomFsFromTree = viewModel::repackRomFsFromTree,
                                 onExportOutput = viewModel::exportPendingOutput,
-                                onSelectProfile = viewModel::selectTextureProfile,
-                                onImportTexturePackZip = viewModel::importTexturePackZip,
+                                libraryState = texLib,
+                                libraryVm = libraryViewModel,
+                                prefillTitleId = state.inspectedRom?.titleId,
                                 onConvertExtractedAssets = viewModel::convertExtractedRomFsAssets,
                                 onConvertAssetsInTree = viewModel::convertAssetsInTree
                             )
@@ -211,8 +216,9 @@ fun RomBenchApp(
                                 onPickPatchFile = viewModel::setPatchFile,
                                 onApplyPatch = viewModel::applySelectedPatch,
                                 onExportOutput = viewModel::exportPendingOutput,
-                                onUpdateTitleId = viewModel::updateLayeredFsTitleId,
-                                onToggleMod = viewModel::toggleLayeredFsMod
+                                libraryState = modLib,
+                                libraryVm = libraryViewModel,
+                                prefillTitleId = state.inspectedRom?.titleId
                             )
 
                             }

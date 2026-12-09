@@ -17,7 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rombench.app.ui.theme.AmberWarning
 import com.rombench.app.viewmodel.RomBenchUiState
-import com.rombench.core.patcher.LayeredFsMod
+import com.rombench.app.viewmodel.LibraryUiState
+import com.rombench.app.viewmodel.LibraryViewModel
 
 @Composable
 fun ModsScreen(
@@ -26,8 +27,9 @@ fun ModsScreen(
     onPickPatchFile: (Uri) -> Unit,
     onApplyPatch: () -> Unit,
     onExportOutput: (Uri) -> Unit,
-    onUpdateTitleId: (String) -> Unit,
-    onToggleMod: (LayeredFsMod) -> Unit
+    libraryState: LibraryUiState,
+    libraryVm: LibraryViewModel,
+    prefillTitleId: String?
 ) {
     val baseRomPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onPickBaseRom(uri)
@@ -105,80 +107,12 @@ fun ModsScreen(
             }
         }
 
-        // Section 2: LayeredFS Mod Manager
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("LayeredFS Mod Manager (3DS & Switch)", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Toggle LayeredFS mods per Title ID and automatically detect overlapping file conflicts.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                OutlinedTextField(
-                    value = state.layeredFsTitleId,
-                    onValueChange = onUpdateTitleId,
-                    label = { Text("Title ID (e.g. 0004000000123400)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (state.modConflicts.isNotEmpty()) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = AmberWarning, modifier = Modifier.size(18.dp))
-                                Text("${state.modConflicts.size} File Conflict(s) Detected", color = AmberWarning, style = MaterialTheme.typography.titleMedium)
-                            }
-                            state.modConflicts.take(5).forEach { conflict ->
-                                Text(
-                                    "${conflict.relativePath} → ${conflict.modNames.joinToString(" vs ")}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (state.layeredFsMods.isEmpty()) {
-                    Text(
-                        "No LayeredFS mod folders found for ${state.layeredFsTitleId}. Place mod folders inside app storage under layeredfs_mods/<TitleID>/<ModName>/romfs/.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    state.layeredFsMods.forEach { mod ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(mod.name, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "${mod.fileCount} file(s)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = mod.enabled,
-                                onCheckedChange = { onToggleMod(mod) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        LibraryCard(
+            title = "LayeredFS Mod Manager",
+            intro = "Install and switch 3DS / Switch mods right inside your emulator's mods folder. Turning a mod off renames its folder so the emulator skips it; nothing is deleted.",
+            state = libraryState,
+            vm = libraryVm,
+            prefillId = prefillTitleId
+        )
     }
 }

@@ -84,13 +84,17 @@ object SafFileHelper {
         val dirCache = HashMap<String, DocumentFile>()
         dirCache[""] = rootDoc
 
+        // Folders we just created are known to be empty, so we can skip the slow findFile() lookups.
+        val freshDirs = HashSet<String>()
+        if (rootDoc.listFiles().isEmpty()) freshDirs += ""
+
         fun getOrCreateDir(relDir: String): DocumentFile {
             dirCache[relDir]?.let { return it }
             val parentRel = relDir.substringBeforeLast('/', "")
             val name = relDir.substringAfterLast('/')
             val parent = getOrCreateDir(parentRel)
-            val existing = parent.findFile(name)?.takeIf { it.isDirectory }
-            val created = existing ?: parent.createDirectory(name)
+            val existing = if (parentRel in freshDirs) null else parent.findFile(name)?.takeIf { it.isDirectory }
+            val created = existing ?: parent.createDirectory(name)?.also { freshDirs += relDir }
                 ?: throw IllegalStateException("Cannot create subdirectory '$relDir'")
             dirCache[relDir] = created
             return created
@@ -104,7 +108,7 @@ object SafFileHelper {
             val fileName = relPath.substringAfterLast('/')
             val dirDoc = getOrCreateDir(relDir)
 
-            dirDoc.findFile(fileName)?.delete()
+            if (relDir !in freshDirs) dirDoc.findFile(fileName)?.delete()
             val outDoc = dirDoc.createFile("application/octet-stream", fileName)
                 ?: throw IllegalStateException("Cannot create file '$relPath' in destination folder.")
 

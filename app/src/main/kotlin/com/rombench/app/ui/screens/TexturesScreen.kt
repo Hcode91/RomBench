@@ -19,7 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.rombench.app.viewmodel.RomBenchUiState
 import com.rombench.core.inspector.RomInspector
-import com.rombench.core.textures.EmulatorTextureProfile
+import com.rombench.app.viewmodel.LibraryUiState
+import com.rombench.app.viewmodel.LibraryViewModel
 
 @Composable
 fun TexturesScreen(
@@ -28,12 +29,12 @@ fun TexturesScreen(
     onExtractRomFsToTree: (Uri) -> Unit,
     onRepackRomFsFromTree: (Uri?) -> Unit,
     onExportOutput: (Uri) -> Unit,
-    onSelectProfile: (EmulatorTextureProfile) -> Unit,
-    onImportTexturePackZip: (Uri, String) -> Unit,
+    libraryState: LibraryUiState,
+    libraryVm: LibraryViewModel,
+    prefillTitleId: String?,
     onConvertExtractedAssets: () -> Unit = {},
     onConvertAssetsInTree: (Uri) -> Unit = {}
 ) {
-    var titleIdInput by remember { mutableStateOf(state.layeredFsTitleId) }
 
     val romFsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onLoadRomFs(uri)
@@ -49,10 +50,6 @@ fun TexturesScreen(
 
     val convertFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) onConvertAssetsInTree(uri)
-    }
-
-    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onImportTexturePackZip(uri, titleIdInput)
     }
 
     val outputCreator = rememberLauncherForActivityResult(
@@ -231,81 +228,12 @@ fun TexturesScreen(
             }
         }
 
-        // Section 3: Multi-Emulator Custom Texture Packs
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Emulator Custom Texture Packs", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Import, validate, and organize HD texture packs for Azahar/Citra, Dolphin, PPSSPP, and PCSX2/DuckStation.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    EmulatorTextureProfile.entries.forEach { profile ->
-                        FilterChip(
-                            selected = state.selectedTextureProfile == profile,
-                            onClick = { onSelectProfile(profile) },
-                            label = { Text(profile.displayName) }
-                        )
-                    }
-                }
-
-                Text(
-                    "Target path: ${state.selectedTextureProfile.relativePathHint}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                OutlinedTextField(
-                    value = titleIdInput,
-                    onValueChange = { titleIdInput = it },
-                    label = { Text("Title / Game ID") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Button(
-                    onClick = { zipPicker.launch(arrayOf("application/zip", "*/*")) },
-                    enabled = !state.isBusy,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.FolderZip, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Import Texture Pack (.zip)")
-                }
-
-                if (state.texturePacks.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    state.texturePacks.forEach { pack ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(pack.titleId, style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "${pack.textureFileCount} textures • ${RomInspector.formatBytes(pack.totalSizeBytes)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (pack.hasTexturesIni) {
-                                AssistChip(onClick = {}, label = { Text("textures.ini") })
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        LibraryCard(
+            title = "Emulator Texture Packs",
+            intro = "Install HD texture packs straight into your emulator's textures folder and switch them on or off per game.",
+            state = libraryState,
+            vm = libraryVm,
+            prefillId = prefillTitleId
+        )
     }
 }
