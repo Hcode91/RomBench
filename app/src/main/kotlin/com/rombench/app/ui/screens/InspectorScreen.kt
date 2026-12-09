@@ -152,7 +152,7 @@ fun InspectorScreen(
                                             action.contains("Decompress", true) -> onNavigateTab(1)
                                         action.contains("Texture", true) ||
                                             action.contains("RomFS", true) -> onNavigateTab(2)
-                                        else -> onNavigateTab(3)
+                                        else -> onNavigateTab(4)
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth()

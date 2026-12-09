@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -16,12 +17,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rombench.app.ui.screens.BrowseScreen
 import com.rombench.app.ui.screens.ConverterScreen
 import com.rombench.app.ui.screens.InspectorScreen
 import com.rombench.app.ui.screens.ModsScreen
 import com.rombench.app.ui.screens.TexturesScreen
 import com.rombench.app.ui.theme.RomBenchTheme
 import com.rombench.app.ui.theme.EmeraldSuccess
+import com.rombench.app.viewmodel.BrowserViewModel
 import com.rombench.app.viewmodel.RomBenchViewModel
 
 private data class NavTab(val label: String, val icon: ImageVector)
@@ -40,7 +43,10 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RomBenchApp(viewModel: RomBenchViewModel = viewModel()) {
+fun RomBenchApp(
+    viewModel: RomBenchViewModel = viewModel(),
+    browserViewModel: BrowserViewModel = viewModel()
+) {
     val state by viewModel.uiState.collectAsState()
     val logLines by viewModel.logLines.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -49,6 +55,7 @@ fun RomBenchApp(viewModel: RomBenchViewModel = viewModel()) {
         NavTab("Inspect", Icons.Default.Search),
         NavTab("Convert", Icons.Default.Build),
         NavTab("Textures", Icons.Default.Image),
+        NavTab("Browse", Icons.Default.FolderOpen),
         NavTab("Mods", Icons.Default.Extension)
     )
 
@@ -167,7 +174,8 @@ fun RomBenchApp(viewModel: RomBenchViewModel = viewModel()) {
                         onConvertExtractedAssets = viewModel::convertExtractedRomFsAssets,
                         onConvertAssetsInTree = viewModel::convertAssetsInTree
                     )
-                    3 -> ModsScreen(
+                    3 -> BrowseScreen(browserViewModel)
+                    4 -> ModsScreen(
                         state = state,
                         onPickBaseRom = viewModel::setBaseRomForPatch,
                         onPickPatchFile = viewModel::setPatchFile,

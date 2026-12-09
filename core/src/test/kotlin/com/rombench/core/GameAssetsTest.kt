@@ -1,5 +1,6 @@
 package com.rombench.core
 
+import com.rombench.core.assets.AssetPreviewer
 import com.rombench.core.assets.ClawBinaryXml
 import com.rombench.core.assets.ClawSpriteAtlas
 import com.rombench.core.assets.CwavDecoder
@@ -189,5 +190,25 @@ class GameAssetsTest {
         assertTrue(File(outDir, "Game/tex.png").isFile)
         assertTrue(File(outDir, "Game/level01.lvl.txt").isFile)
         assertTrue(File(outDir, "REPORT.txt").readText().contains("broken.n3ds"))
+    }
+
+    @Test
+    fun previewerPicksTheRightView() {
+        val src = IntArray(64) { 0xFF445566.toInt() }
+        val tex = buildN3ds(src, 8, 8, 3, 2, 4)
+        val img = AssetPreviewer.preview("a.n3ds", tex)
+        assertTrue(img is AssetPreviewer.Preview.Image)
+        assertEquals(3, (img as AssetPreviewer.Preview.Image).width)
+        assertEquals(AssetPreviewer.Category.IMAGE, AssetPreviewer.categorize("a.n3ds", tex.copyOf(0x40)))
+
+        assertTrue(AssetPreviewer.preview("level01.lvl", "1 2\r\n3 4".toByteArray()) is AssetPreviewer.Preview.Text)
+        val hex = AssetPreviewer.preview("x.dat", byteArrayOf(0, 1, 2, 0x41))
+        assertTrue(hex is AssetPreviewer.Preview.Hex)
+        assertTrue((hex as AssetPreviewer.Preview.Hex).dump.startsWith("000000  00 01 02 41"))
+
+        // Corrupt texture falls back to a hex view with the reason, never throws.
+        val bad = "N3DS".toByteArray() + ByteArray(20) + byteArrayOf(0x11, 0x7F, 0x7F, 0x7F)
+        val p = AssetPreviewer.preview("bad.n3ds", bad)
+        assertTrue(p is AssetPreviewer.Preview.Hex && p.info.startsWith("Could not decode"))
     }
 }

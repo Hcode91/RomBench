@@ -62,6 +62,16 @@
 
 ---
 
+### Browse tab (in-app viewer)
+Pick any folder (e.g. an extracted RomFS) and look inside files without converting anything first. Game formats are decoded on the fly by the same readers the converter uses.
+
+- **Images:** Gamelion `.n3ds` textures, PNG/JPEG/WebP. Pixel-sharp zoom and pan, checkerboard behind transparency, list thumbnails.
+- **Sprite atlases:** an atlas `.bin` beside its `.n3ds` opens as a grid of every rebuilt sprite.
+- **Audio:** CWAV (`.adpcm`/`.bcwav`) and WAV/OGG/MP3 play with seek and loop.
+- **Text:** Claw `.xml.bin` shows as XML; levels, configs and logs show as text.
+- **Anything else:** a hex view of the first 4 KB. If a known format fails to decode, the reason is shown above the hex.
+- **Save:** the save button writes the current file as PNG, WAV, XML or TXT. The last folder you picked is remembered.
+
 ### Game Asset Converter (Textures tab)
 Converts an extracted RomFS (or any folder) into viewable files. Files are recognised by content, not extension. Output is written as a new folder (`<name>_converted`, or `RomBench_converted` inside a picked folder); originals are never changed. A `REPORT.txt` lists every file and what happened to it.
 
