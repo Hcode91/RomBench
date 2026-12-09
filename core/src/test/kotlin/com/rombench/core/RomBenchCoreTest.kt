@@ -345,7 +345,7 @@ class RomBenchCoreTest {
         val ncchBuf = ByteBuffer.wrap(plainNcch).order(ByteOrder.LITTLE_ENDIAN)
         ncchBuf.putInt(0x104, ncchSize / 0x200)
         ncchBuf.putLong(0x108, titleIdLong) // partitionId
-        ncchBuf.putShort(0x112, 2) // NCCH version 2
+        ncchBuf.putShort(0x112, 0) // NCCH version 0 (must use same reversed-partitionId CTR as version 2)
         ncchBuf.putLong(0x118, titleIdLong) // programId
         "CTR-P-TEST".toByteArray().copyInto(plainNcch, 0x150)
         ncchBuf.putInt(0x180, 0x400) // exHeaderSize
@@ -358,6 +358,8 @@ class RomBenchCoreTest {
 
         val expectedExHeader = ByteArray(0x800) { (0x11 + (it % 53)).toByte() }
         System.arraycopy(expectedExHeader, 0, plainNcch, 0x200, 0x800)
+        val exHdrHash = MessageDigest.getInstance("SHA-256").digest(expectedExHeader.copyOfRange(0, 0x400))
+        System.arraycopy(exHdrHash, 0, plainNcch, 0x160, 0x20)
 
         // ExeFS header with "icon" (offset 0, size 0x200) and ".code" (offset 0x200, size 0x400)
         val exefsHdr = ByteArray(0x200)
@@ -394,14 +396,14 @@ class RomBenchCoreTest {
             System.arraycopy(out, 0, data, offset, len)
         }
 
-        val exHdrCtr = NcchDecryptor.buildNcchCounter(2, partIdBytes, 1, 0x200)
+        val exHdrCtr = NcchDecryptor.buildNcchCounter(0, partIdBytes, 1, 0x200)
         aesCtr(encNcch, 0x200, 0x800, primaryKey, exHdrCtr)
-        val exefsCtr = NcchDecryptor.buildNcchCounter(2, partIdBytes, 2, 0x0A00)
+        val exefsCtr = NcchDecryptor.buildNcchCounter(0, partIdBytes, 2, 0x0A00)
         // ExeFS header + icon use primaryKey
         aesCtr(encNcch, 0x0A00, 0x400, primaryKey, exefsCtr)
         // .code uses secondaryKey at block offset 0x400 / 16
         aesCtr(encNcch, 0x0E00, 0x400, secondaryKey, NcchDecryptor.addCounter(exefsCtr, 0x400L / 16L))
-        val romfsCtr = NcchDecryptor.buildNcchCounter(2, partIdBytes, 3, 0x1200)
+        val romfsCtr = NcchDecryptor.buildNcchCounter(0, partIdBytes, 3, 0x1200)
         aesCtr(encNcch, 0x1200, 0x400, secondaryKey, romfsCtr)
 
         // Encrypt CIA Layer 1 (AES-128-CBC with Title Key)

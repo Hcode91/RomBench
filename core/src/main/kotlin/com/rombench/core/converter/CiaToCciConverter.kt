@@ -167,15 +167,20 @@ object CiaToCciConverter {
 
             // Total media size in media units at 0x104
             ncsdBuf.putInt(0x104, currentMediaUnit)
-            // Flags: media unit size exponent = 0 (0x200 bytes)
-            ncsdHeader[0x188 + 6] = 0
+            // NCSD Partition Flags (0x188..0x18F) per 3dbrew NCSD spec:
+            ncsdHeader[0x188 + 3] = 1 // Media Card Device: 1 = NOR Flash
+            ncsdHeader[0x188 + 4] = 1 // Media Platform Index: 1 = CTR (3DS)
+            ncsdHeader[0x188 + 5] = 1 // Media Type Index: 1 = Card1
+            ncsdHeader[0x188 + 6] = 0 // Media Unit Size exponent = 0 (0x200 bytes)
 
             // Build Card Info Header (0x200 .. 0x3FFF, zero-padded to NCSD_DATA_START_OFFSET)
             val preamble = ByteArray(NCSD_DATA_START_OFFSET.toInt())
             System.arraycopy(ncsdHeader, 0, preamble, 0, ncsdHeader.size)
-            val cardInfo = ByteBuffer.wrap(preamble, 0x200, 0x1000).order(ByteOrder.LITTLE_ENDIAN)
-            cardInfo.putInt(0x000, -1) // Writable address = 0xFFFFFFFF (no save on card)
-            cardInfo.putInt(0x004, 0)  // Card info bitmask
+            val preambleBuf = ByteBuffer.wrap(preamble).order(ByteOrder.LITTLE_ENDIAN)
+            preambleBuf.putInt(0x200, -1) // 0x200: CARD1 writable address = 0xFFFFFFFF
+            preambleBuf.putInt(0x204, 0)  // 0x204: Card info bitmask
+            preambleBuf.putInt(0x300, (currentMediaUnit * MEDIA_UNIT_SIZE).toInt()) // 0x300: Filled size of cartridge
+            preambleBuf.putLong(0x1000, titleIdBigEndian) // 0x1000: InitialData.Seed (Title ID LE)
 
             // Stream output file
             cciOutput.parentFile?.mkdirs()
@@ -314,10 +319,13 @@ object CiaToCciConverter {
                 }
             }
 
-            // Patch first decrypted NCCH header (0x100..0x1FF) into NCSD Card Info Header at 0x1200
+            // Patch first decrypted NCCH header (0x100..0x1FF) into InitialData.NcchHeader at 0x1100
+            // and copy its ExHeader SHA-256 hash (NCCH+0x160..0x17F) into NCSD header at 0x160..0x17F
             firstNcchHeaderBytes?.let { hdrSlice ->
                 RandomAccessFile(cciOutput, "rw").use { outRaf ->
-                    outRaf.seek(0x1200)
+                    outRaf.seek(0x160)
+                    outRaf.write(hdrSlice, 0x60, 0x20)
+                    outRaf.seek(0x1100)
                     outRaf.write(hdrSlice)
                 }
             }

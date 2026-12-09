@@ -79,27 +79,17 @@ object NcchDecryptor {
         var processed = 0L
 
         FileOutputStream(outFile).use { out ->
+            var totalBufferedMod16 = 0
             while (remaining > 0) {
                 val toRead = minOf(remaining, readBuf.size.toLong()).toInt()
                 val read = ciaRaf.read(readBuf, 0, toRead)
                 if (read <= 0) break
 
-                // AES/CBC/NoPadding requires 16-byte blocks
-                val alignedLen = read and 0xF.inv()
-                if (alignedLen > 0) {
-                    val dec = cipher.update(readBuf, 0, alignedLen)
-                    if (dec != null && dec.isNotEmpty()) {
-                        out.write(dec)
-                    }
+                val dec = cipher.update(readBuf, 0, read)
+                if (dec != null && dec.isNotEmpty()) {
+                    out.write(dec)
                 }
-                if (alignedLen < read) {
-                    // Pad final partial block if any, then truncate to original length
-                    val tail = ByteArray(16)
-                    System.arraycopy(readBuf, alignedLen, tail, 0, read - alignedLen)
-                    val decTail = cipher.doFinal(tail)
-                    out.write(decTail, 0, read - alignedLen)
-                }
-
+                totalBufferedMod16 = (totalBufferedMod16 + read) and 0xF
                 remaining -= read
                 processed += read
                 listener?.onProgress(
@@ -107,9 +97,17 @@ object NcchDecryptor {
                     "Decrypting CIA layer (partition #$contentIndex)..."
                 )
             }
-            val finalBytes = cipher.doFinal()
-            if (finalBytes != null && finalBytes.isNotEmpty()) {
-                out.write(finalBytes)
+            if (totalBufferedMod16 == 0) {
+                val finalBytes = cipher.doFinal()
+                if (finalBytes != null && finalBytes.isNotEmpty()) {
+                    out.write(finalBytes)
+                }
+            } else {
+                val pad = ByteArray(16 - totalBufferedMod16)
+                val finalBytes = cipher.doFinal(pad)
+                if (finalBytes != null && finalBytes.size >= totalBufferedMod16) {
+                    out.write(finalBytes, 0, totalBufferedMod16)
+                }
             }
         }
     }
@@ -204,6 +202,18 @@ object NcchDecryptor {
                 val regionLen = minOf(0x800L, fileSize - 0x200L)
                 val ctr = buildNcchCounter(ncchVersion, partitionId, sectionType = 1, legacyOffset = 0x200L)
                 ctrTransformInPlace(raf, 0x200L, regionLen, primaryKey, ctr)
+
+                // Verify ExHeader SHA-256 against NCCH header[0x160..0x17F] if present
+                val expectedHash = header.copyOfRange(0x160, 0x180)
+                if (expectedHash.any { it != 0.toByte() } && fileSize >= 0x200L + exHeaderSize) {
+                    val exHdrBytes = ByteArray(exHeaderSize.toInt())
+                    raf.seek(0x200L)
+                    raf.readFully(exHdrBytes)
+                    val actualHash = MessageDigest.getInstance("SHA-256").digest(exHdrBytes)
+                    require(actualHash.contentEquals(expectedHash)) {
+                        "NCCH ExHeader SHA-256 mismatch after decryption (version=$ncchVersion, flags3=0x${flags3.toString(16)}, flags7=0x${flags7.toString(16)}). Verify slot0x2CKeyX and generatorConstant in aes_keys.txt."
+                    }
+                }
             }
 
             // 2. Decrypt ExeFS
@@ -285,21 +295,13 @@ object NcchDecryptor {
     ): ByteArray {
         val ctr = ByteArray(16)
         if (ncchVersion == 2 || ncchVersion == 0) {
-            if (ncchVersion == 2) {
-                for (i in 0 until 8) {
-                    ctr[i] = partitionId[7 - i]
-                }
-                ctr[8] = sectionType.toByte()
-            } else {
-                // Version 0/1: partitionId LE + big-endian offset at bytes 12..15
-                System.arraycopy(partitionId, 0, ctr, 0, 8)
-                val off = legacyOffset.toInt()
-                ctr[12] = ((off ushr 24) and 0xFF).toByte()
-                ctr[13] = ((off ushr 16) and 0xFF).toByte()
-                ctr[14] = ((off ushr 8) and 0xFF).toByte()
-                ctr[15] = (off and 0xFF).toByte()
+            // 3dbrew NCCH spec: version 0 and version 2 both use reversed partitionId + sectionType
+            for (i in 0 until 8) {
+                ctr[i] = partitionId[7 - i]
             }
+            ctr[8] = sectionType.toByte()
         } else {
+            // Version 1 only: partitionId LE + big-endian byte offset at bytes 12..15
             System.arraycopy(partitionId, 0, ctr, 0, 8)
             val off = legacyOffset.toInt()
             ctr[12] = ((off ushr 24) and 0xFF).toByte()
