@@ -1,0 +1,221 @@
+package com.rombench.app.ui.screens
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.rombench.app.viewmodel.RomBenchUiState
+import com.rombench.core.inspector.RomInspector
+import com.rombench.core.textures.EmulatorTextureProfile
+
+@Composable
+fun TexturesScreen(
+    state: RomBenchUiState,
+    onLoadRomFs: (Uri) -> Unit,
+    onExtractRomFs: () -> Unit,
+    onRepackRomFs: () -> Unit,
+    onExportOutput: (Uri) -> Unit,
+    onSelectProfile: (EmulatorTextureProfile) -> Unit,
+    onImportTexturePackZip: (Uri, String) -> Unit
+) {
+    var titleIdInput by remember { mutableStateOf(state.layeredFsTitleId) }
+
+    val romFsPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onLoadRomFs(uri)
+    }
+
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onImportTexturePackZip(uri, titleIdInput)
+    }
+
+    val outputCreator = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) onExportOutput(uri)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Textures & RomFS", style = MaterialTheme.typography.headlineMedium)
+
+        // Section 1: 3DS RomFS Extract & Repack
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("3DS RomFS Extractor & Repacker", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Browse, extract, modify textures/assets, and repack Nintendo 3DS RomFS archives (plus built-in PICA200 Morton texture codec).",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { romFsPicker.launch(arrayOf("*/*")) },
+                        enabled = !state.isBusy,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Unarchive, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Load .romfs")
+                    }
+                    OutlinedButton(
+                        onClick = onExtractRomFs,
+                        enabled = !state.isBusy && state.romFsFile != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Extract All")
+                    }
+                }
+
+                if (state.extractedRomFsDir != null) {
+                    FilledTonalButton(
+                        onClick = onRepackRomFs,
+                        enabled = !state.isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Archive, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Repack Modified Directory → .romfs")
+                    }
+                }
+
+                if (state.pendingOutputFile?.extension == "romfs") {
+                    OutlinedButton(
+                        onClick = { outputCreator.launch(state.pendingOutputSuggestedName ?: "repacked.romfs") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save Repacked .romfs")
+                    }
+                }
+
+                if (state.romFsEntries.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    Text(
+                        "Archive Entries (${state.romFsEntries.size} files — showing first 12)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    state.romFsEntries.take(12).forEach { entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                entry.path,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                RomInspector.formatBytes(entry.dataSize),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 2: Multi-Emulator Custom Texture Packs
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Emulator Custom Texture Packs", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Import, validate, and organize HD texture packs for Azahar/Citra, Dolphin, PPSSPP, and PCSX2/DuckStation.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    EmulatorTextureProfile.entries.forEach { profile ->
+                        FilterChip(
+                            selected = state.selectedTextureProfile == profile,
+                            onClick = { onSelectProfile(profile) },
+                            label = { Text(profile.displayName) }
+                        )
+                    }
+                }
+
+                Text(
+                    "Target path: ${state.selectedTextureProfile.relativePathHint}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                OutlinedTextField(
+                    value = titleIdInput,
+                    onValueChange = { titleIdInput = it },
+                    label = { Text("Title / Game ID") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = { zipPicker.launch(arrayOf("application/zip", "*/*")) },
+                    enabled = !state.isBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.FolderZip, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Import Texture Pack (.zip)")
+                }
+
+                if (state.texturePacks.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    state.texturePacks.forEach { pack ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(pack.titleId, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${pack.textureFileCount} textures • ${RomInspector.formatBytes(pack.totalSizeBytes)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (pack.hasTexturesIni) {
+                                AssistChip(onClick = {}, label = { Text("textures.ini") })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
