@@ -72,7 +72,6 @@ fun ConverterScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("ROM Format Converter", style = MaterialTheme.typography.headlineMedium)
         Text(
             "Convert single ROMs or lazily batch-convert .zip archives in a background foreground service.",
             style = MaterialTheme.typography.bodyMedium,

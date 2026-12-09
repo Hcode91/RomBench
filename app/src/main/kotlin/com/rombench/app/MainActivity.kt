@@ -3,6 +3,18 @@ package com.rombench.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
+import com.rombench.app.ui.home.HomeScreen
+import com.rombench.app.ui.home.SettingsScreen
+import com.rombench.app.ui.home.ToolId
+import com.rombench.app.ui.home.ToolsScreen
+import com.rombench.app.ui.theme.VioletBright
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -49,33 +61,49 @@ fun RomBenchApp(
 ) {
     val state by viewModel.uiState.collectAsState()
     val logLines by viewModel.logLines.collectAsState()
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedSystem by rememberSaveable { mutableIntStateOf(0) }
+    var openTool by rememberSaveable { mutableStateOf<ToolId?>(null) }
+
+    BackHandler(enabled = openTool != null || selectedTab != 0) {
+        if (openTool != null) openTool = null else selectedTab = 0
+    }
 
     val tabs = listOf(
-        NavTab("Inspect", Icons.Default.Search),
-        NavTab("Convert", Icons.Default.Build),
-        NavTab("Textures", Icons.Default.Image),
-        NavTab("Browse", Icons.Default.FolderOpen),
-        NavTab("Mods", Icons.Default.Extension)
+        NavTab("Home", Icons.Default.Home),
+        NavTab("Tools", Icons.Default.GridView),
+        NavTab("Settings", Icons.Default.Settings)
     )
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text("RomBench") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+            val tool = openTool
+            if (tool != null) {
+                TopAppBar(
+                    title = { Text(tool.title) },
+                    navigationIcon = {
+                        IconButton(onClick = { openTool = null }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                 )
-            )
+            }
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(containerColor = Color(0xFF101122)) {
                 tabs.forEachIndexed { index, tab ->
                     NavigationBarItem(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
+                        selected = selectedTab == index && openTool == null,
+                        onClick = { selectedTab = index; openTool = null },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) }
+                        label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = VioletBright,
+                            selectedTextColor = VioletBright,
+                            indicatorColor = VioletBright.copy(alpha = 0.18f)
+                        )
                     )
                 }
             }
@@ -144,46 +172,70 @@ fun RomBenchApp(
             }
 
             Box(modifier = Modifier.weight(1f)) {
-                when (selectedTab) {
-                    0 -> InspectorScreen(
-                        state = state,
-                        onInspectUri = viewModel::inspectUri,
-                        onNavigateTab = { selectedTab = it }
-                    )
-                    1 -> ConverterScreen(
-                        state = state,
-                        logLines = logLines,
-                        onSelectConverter = viewModel::selectConverter,
-                        onSelectOutputFormat3ds = viewModel::selectOutputFormat3ds,
-                        onSetBatchGrouped = viewModel::setBatchGroupedSubfolder,
-                        onRunConversion = viewModel::runConversion,
-                        onRunBatchZip = viewModel::runBatchZipConversion,
-                        onImportAesKeys = viewModel::importAesKeys,
-                        onImportSeedDb = viewModel::importSeedDb,
-                        onExportOutput = viewModel::exportPendingOutput,
-                        onClearLogs = viewModel::clearLogs
-                    )
-                    2 -> TexturesScreen(
-                        state = state,
-                        onLoadRomFs = viewModel::loadRomFs,
-                        onExtractRomFsToTree = viewModel::extractCurrentRomFsToTree,
-                        onRepackRomFsFromTree = viewModel::repackRomFsFromTree,
-                        onExportOutput = viewModel::exportPendingOutput,
-                        onSelectProfile = viewModel::selectTextureProfile,
-                        onImportTexturePackZip = viewModel::importTexturePackZip,
-                        onConvertExtractedAssets = viewModel::convertExtractedRomFsAssets,
-                        onConvertAssetsInTree = viewModel::convertAssetsInTree
-                    )
-                    3 -> BrowseScreen(browserViewModel)
-                    4 -> ModsScreen(
-                        state = state,
-                        onPickBaseRom = viewModel::setBaseRomForPatch,
-                        onPickPatchFile = viewModel::setPatchFile,
-                        onApplyPatch = viewModel::applySelectedPatch,
-                        onExportOutput = viewModel::exportPendingOutput,
-                        onUpdateTitleId = viewModel::updateLayeredFsTitleId,
-                        onToggleMod = viewModel::toggleLayeredFsMod
-                    )
+                val tool = openTool
+                if (tool != null) {
+                            when (tool) {
+                            ToolId.INSPECT -> InspectorScreen(
+                                state = state,
+                                onInspectUri = viewModel::inspectUri,
+                                onNavigateTab = { n -> openTool = when (n) { 1 -> ToolId.CONVERT; 2 -> ToolId.ROMFS; else -> ToolId.MODS } }
+                            )
+                            ToolId.CONVERT -> ConverterScreen(
+                                state = state,
+                                logLines = logLines,
+                                onSelectConverter = viewModel::selectConverter,
+                                onSelectOutputFormat3ds = viewModel::selectOutputFormat3ds,
+                                onSetBatchGrouped = viewModel::setBatchGroupedSubfolder,
+                                onRunConversion = viewModel::runConversion,
+                                onRunBatchZip = viewModel::runBatchZipConversion,
+                                onImportAesKeys = viewModel::importAesKeys,
+                                onImportSeedDb = viewModel::importSeedDb,
+                                onExportOutput = viewModel::exportPendingOutput,
+                                onClearLogs = viewModel::clearLogs
+                            )
+                            ToolId.ROMFS -> TexturesScreen(
+                                state = state,
+                                onLoadRomFs = viewModel::loadRomFs,
+                                onExtractRomFsToTree = viewModel::extractCurrentRomFsToTree,
+                                onRepackRomFsFromTree = viewModel::repackRomFsFromTree,
+                                onExportOutput = viewModel::exportPendingOutput,
+                                onSelectProfile = viewModel::selectTextureProfile,
+                                onImportTexturePackZip = viewModel::importTexturePackZip,
+                                onConvertExtractedAssets = viewModel::convertExtractedRomFsAssets,
+                                onConvertAssetsInTree = viewModel::convertAssetsInTree
+                            )
+                            ToolId.BROWSE -> BrowseScreen(browserViewModel)
+                            ToolId.MODS -> ModsScreen(
+                                state = state,
+                                onPickBaseRom = viewModel::setBaseRomForPatch,
+                                onPickPatchFile = viewModel::setPatchFile,
+                                onApplyPatch = viewModel::applySelectedPatch,
+                                onExportOutput = viewModel::exportPendingOutput,
+                                onUpdateTitleId = viewModel::updateLayeredFsTitleId,
+                                onToggleMod = viewModel::toggleLayeredFsMod
+                            )
+
+                            }
+                } else {
+                    when (selectedTab) {
+                        0 -> HomeScreen(
+                            selectedSystem = selectedSystem,
+                            onSelectSystem = { selectedSystem = it },
+                            onOpenUtility = { u ->
+                                u.converterId?.let(viewModel::selectConverter)
+                                openTool = u.tool
+                            },
+                            onOpenTool = { openTool = it },
+                            onOpenSettings = { selectedTab = 2 }
+                        )
+                        1 -> ToolsScreen(onOpenTool = { openTool = it })
+                        else -> SettingsScreen(
+                            state = state,
+                            onImportAesKeys = viewModel::importAesKeys,
+                            onImportSeedDb = viewModel::importSeedDb,
+                            onClearCache = viewModel::clearTemporaryFiles
+                        )
+                    }
                 }
             }
         }

@@ -602,6 +602,22 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Deletes RomBench's own scratch copies in the cache folder. User files are never touched. */
+    fun clearTemporaryFiles() {
+        runTask("Clearing temporary files...") {
+            val before = appContext.cacheDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            appContext.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+            _uiState.update {
+                it.copy(
+                    romFsFile = null, romFsLocation = null, romFsEntries = emptyList(),
+                    pendingOutputFile = null, pendingOutputSuggestedName = null, inspectedFile = null,
+                    baseRomFile = null, patchFile = null,
+                    lastSuccessMessage = "Freed ${RomInspector.formatBytes(before)}"
+                )
+            }
+        }
+    }
+
     fun selectTextureProfile(profile: EmulatorTextureProfile) {
         _uiState.update { it.copy(selectedTextureProfile = profile) }
         refreshLocalTexturePacks(profile)

@@ -10,9 +10,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val SlateBackground = Color(0xFF0B0F17)
-val SlateSurface = Color(0xFF131A26)
-val SlateSurfaceVariant = Color(0xFF1D2738)
+val SlateBackground = Color(0xFF0A0B14)
+val SlateSurface = Color(0xFF13142A)
+val SlateSurfaceVariant = Color(0xFF1D1F3A)
+val VioletBright = Color(0xFF8B5CF6)
 val CyanAccent = Color(0xFF38BDF8)
 val VioletAccent = Color(0xFF818CF8)
 val EmeraldSuccess = Color(0xFF34D399)
@@ -22,14 +23,14 @@ val TextPrimary = Color(0xFFF1F5F9)
 val TextSecondary = Color(0xFF94A3B8)
 
 private val RomBenchDarkColorScheme = darkColorScheme(
-    primary = CyanAccent,
-    onPrimary = Color(0xFF06131F),
-    primaryContainer = Color(0xFF0E3A54),
-    onPrimaryContainer = Color(0xFFBAE6FD),
-    secondary = VioletAccent,
-    onSecondary = Color(0xFF12102E),
-    secondaryContainer = Color(0xFF282A5C),
-    onSecondaryContainer = Color(0xFFE0E7FF),
+    primary = Color(0xFFA78BFA),
+    onPrimary = Color(0xFF1A0B3D),
+    primaryContainer = Color(0xFF3B1F7A),
+    onPrimaryContainer = Color(0xFFEDE9FE),
+    secondary = CyanAccent,
+    onSecondary = Color(0xFF06131F),
+    secondaryContainer = Color(0xFF0E3A54),
+    onSecondaryContainer = Color(0xFFBAE6FD),
     tertiary = EmeraldSuccess,
     background = SlateBackground,
     onBackground = TextPrimary,
@@ -38,7 +39,7 @@ private val RomBenchDarkColorScheme = darkColorScheme(
     surfaceVariant = SlateSurfaceVariant,
     onSurfaceVariant = TextSecondary,
     error = RoseError,
-    outline = Color(0xFF2D3B52)
+    outline = Color(0xFF2E2B52)
 )
 
 private val RomBenchTypography = Typography(

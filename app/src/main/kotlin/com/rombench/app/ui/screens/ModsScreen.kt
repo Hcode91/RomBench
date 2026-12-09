@@ -48,7 +48,6 @@ fun ModsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Mods & Patches", style = MaterialTheme.typography.headlineMedium)
 
         // Section 1: IPS & BPS Patcher
         Card(

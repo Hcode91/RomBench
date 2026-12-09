@@ -68,7 +68,6 @@ fun TexturesScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("Textures & RomFS", style = MaterialTheme.typography.headlineMedium)
 
         // Section 1: 3DS RomFS Extract & Repack
         Card(

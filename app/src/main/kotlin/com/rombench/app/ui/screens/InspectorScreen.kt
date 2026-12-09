@@ -38,7 +38,6 @@ fun InspectorScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text("ROM Inspector", style = MaterialTheme.typography.headlineMedium)
         Text(
             "Inspect 3DS (.cia, .cci, .3ds, .cxi), GameCube/Wii (.iso, .rvz), PS1/PS2/PSP (.iso, .cso, .chd), and Switch (.nsp, .xci) headers.",
             style = MaterialTheme.typography.bodyMedium,
