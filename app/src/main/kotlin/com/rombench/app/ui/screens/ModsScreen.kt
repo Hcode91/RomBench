@@ -65,9 +65,9 @@ fun ModsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("IPS / BPS ROM Patcher", style = MaterialTheme.typography.titleMedium)
+                    Text("ROM Patcher (IPS / BPS / xdelta)", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Apply .ips (with RLE + truncation) and .bps (with CRC32 verification) patches directly on Android.",
+                        "Apply .ips, .bps and .xdelta patches. BPS and xdelta patches check that you picked the right base file.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

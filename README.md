@@ -62,6 +62,9 @@
 
 ---
 
+### xdelta patches
+The patcher also applies xdelta3 / VCDIFF patches (`.xdelta`, `.vcdiff`), written from RFC 3284 (no DeltaPatcher or xdelta3 code). It streams window by window, so multi-GB disc images work, and checks xdelta3's per-window Adler-32, which catches a wrong base file. Patches that use xdelta3's secondary compression (LZMA / DJW / FGK) are refused with a clear message for now. The patch type is detected from the file's contents, not its extension.
+
 ### ROM Inspector: game name, icon and dump check
 - **Name and icon from inside the file:** 3DS (SMDH from CIA meta or a decrypted ExeFS: title, publisher, 48×48 icon), PSP ISO/CSO (`PARAM.SFO` title and disc ID, `ICON0.PNG`), GameCube (`opening.bnr` banner and names), PS1/PS2 (serial from `SYSTEM.CNF`), RVZ/WIA (ID and title from the stored disc header). Encrypted 3DS content, Wii partitions and Switch files say why they can't be read.
 - **Dump check:** compares the file's CRC32 + SHA-1 with No-Intro / Redump DATs. Settings downloads the libretro-database copies in one tap (3DS, 3DS eShop, PSP, PS1, PS2, GameCube, Wii) or imports any Logiqx XML / ClrMamePro `.dat` or a `.zip` of them. Files are only hashed when a DAT has an entry of the same size.

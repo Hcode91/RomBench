@@ -11,7 +11,7 @@ enum class ToolId(val title: String, val icon: ImageVector, val summary: String)
     CONVERT("ROM Converter", Icons.Default.Build, "CIA → CCI/3DS (with decryption), CCI trimming, PSP ISO ⇄ CSO, batch .zip."),
     ROMFS("RomFS & Assets", Icons.Default.Unarchive, "Extract and repack 3DS RomFS, convert game files to PNG/WAV/XML, texture packs."),
     BROWSE("File Browser", Icons.Default.FolderOpen, "Look inside game files: view textures, play sounds, read text, hex view."),
-    MODS("Mods & Patches", Icons.Default.Extension, "Apply IPS/BPS patches and manage LayeredFS mod folders.")
+    MODS("Mods & Patches", Icons.Default.Extension, "Apply IPS/BPS/xdelta patches and manage LayeredFS mod folders.")
 }
 
 val CardCyan = Color(0xFF22D3EE)
@@ -76,7 +76,7 @@ val Systems: List<GameSystem> = listOf(
         "PlayStation 1 / 2", "Disc inspection and patching", Icons.Default.Album, Platform.PS,
         listOf(
             Utility("Inspector", "Read CHD headers and ISO volume names.", Icons.Default.Search, CardCyan, ToolId.INSPECT),
-            Utility("Patcher", "Apply IPS / BPS patches to disc images.", Icons.Default.Extension, CardTeal, ToolId.MODS, sections = setOf(Section.PATCHER)),
+            Utility("Patcher", "Apply IPS, BPS or xdelta patches to disc images.", Icons.Default.Extension, CardTeal, ToolId.MODS, sections = setOf(Section.PATCHER)),
             Utility("Texture Packs", "Install PCSX2 / DuckStation texture packs and switch them per game.", Icons.Default.Image, CardPurple, ToolId.ROMFS, sections = setOf(Section.TEXTURE_PACKS)),
             Utility("CHD Compressor", "Compress ISO / CUE / GDI to CHD.", Icons.Default.Compress, CardBlue, null),
             Utility("Asset Extractors", "TIM textures, VAG / XA audio, STR video.", Icons.Default.Layers, CardOrange, null)
@@ -104,7 +104,7 @@ val Systems: List<GameSystem> = listOf(
         listOf(
             Utility("File Browser", "Look inside game files: pictures, sounds, text and hex.", Icons.Default.FolderOpen, CardCyan, ToolId.BROWSE),
             Utility("Asset Converter", "Convert a whole folder of game files to PNG / WAV / XML / TXT.", Icons.Default.Transform, CardPurple, ToolId.ROMFS, sections = setOf(Section.ASSET_CONVERTER)),
-            Utility("Patcher", "Apply IPS or BPS patches to any ROM.", Icons.Default.Extension, CardTeal, ToolId.MODS, sections = setOf(Section.PATCHER)),
+            Utility("Patcher", "Apply IPS, BPS or xdelta patches to any ROM.", Icons.Default.Extension, CardTeal, ToolId.MODS, sections = setOf(Section.PATCHER)),
             Utility("Inspector", "Identify what kind of ROM or image a file is.", Icons.Default.Search, CardBlue, ToolId.INSPECT)
         )
     )

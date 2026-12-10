@@ -768,7 +768,28 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
         runTask("Applying patch...") {
             val outDir = File(appContext.cacheDir, "patch_out").apply { mkdirs() }
             val outFile = File(outDir, "${base.nameWithoutExtension}_patched.${base.extension}")
-            when (patch.extension.lowercase()) {
+            val head = patch.inputStream().use { val b = ByteArray(4); val n = it.read(b); b.copyOf(maxOf(n, 0)) }
+            val kind = when {
+                com.rombench.core.patcher.XdeltaPatcher.isXdelta(head) -> "xdelta"
+                head.size >= 4 && String(head, Charsets.ISO_8859_1) == "BPS1" -> "bps"
+                head.size >= 4 && String(head, 0, 4, Charsets.ISO_8859_1) == "PATC" -> "ips"
+                else -> patch.extension.lowercase()
+            }
+            when (kind) {
+                "xdelta", "vcdiff", "delta" -> {
+                    val res = com.rombench.core.patcher.XdeltaPatcher.apply(base, patch, outFile) { p ->
+                        emitProgress(p, "Applying xdelta patch…", "Applying patch")
+                    }
+                    val check = if (res.checksummedWindows > 0) " • checksums verified" else ""
+                    LogStream.append("✓ Applied xdelta patch ${patch.name} (${res.windows} window(s)$check)")
+                    _uiState.update {
+                        it.copy(
+                            pendingOutputFile = outFile,
+                            pendingOutputSuggestedName = outFile.name,
+                            lastSuccessMessage = "xdelta patch applied (${RomInspector.formatBytes(outFile.length())}$check)"
+                        )
+                    }
+                }
                 "ips" -> {
                     IpsPatcher.applyPatch(base, patch, outFile)
                     LogStream.append("✓ Applied IPS patch ${patch.name}")
@@ -791,7 +812,7 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                 }
-                else -> error("Unsupported patch extension: .${patch.extension}. Supported: .ips, .bps")
+                else -> error("Unsupported patch type: .${patch.extension}. Supported: .ips, .bps, .xdelta / .vcdiff")
             }
         }
     }
