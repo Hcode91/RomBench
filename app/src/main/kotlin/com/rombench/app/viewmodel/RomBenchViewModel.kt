@@ -20,6 +20,8 @@ import com.rombench.core.crypto.SeedDb
 import com.rombench.core.inspector.OutputFormat3ds
 import com.rombench.core.inspector.RomInfo
 import com.rombench.core.inspector.RomInspector
+import com.rombench.core.inspector.DumpVerifier
+import com.rombench.core.inspector.GameIdentityReader
 import com.rombench.core.inspector.TitleType3ds
 import com.rombench.core.patcher.BpsPatcher
 import com.rombench.core.patcher.IpsPatcher
@@ -54,6 +56,14 @@ data class RomBenchUiState(
     // Inspector
     val inspectedRom: RomInfo? = null,
     val inspectedFile: File? = null,
+    /** Name / publisher / icon read from inside the inspected file. */
+    val gameIdentity: com.rombench.core.inspector.GameIdentity? = null,
+    /** Game names the imported DATs give for the file's serial / product code. */
+    val knownAs: List<String> = emptyList(),
+    val dats: List<com.rombench.core.inspector.DumpVerifier.DatInfo> = emptyList(),
+    /** Result of the last dump check: true = verified, false = no match, null = info. */
+    val verifyOk: Boolean? = null,
+    val verifyMessage: String? = null,
 
     // Converter & 3DS decryption workflow
     val capabilities: List<ConverterCapability> = NativeToolRegistry.listCapabilities(),
@@ -122,6 +132,75 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
 
     init {
         Cia3dsBridge.registerWithCoreRegistry()
+        refreshDats()
+    }
+
+    private val datDir get() = File(appContext.filesDir, "dats")
+
+    private fun refreshDats() {
+        _uiState.update { it.copy(dats = runCatching { DumpVerifier.list(datDir) }.getOrDefault(emptyList())) }
+    }
+
+    /** Imports a No-Intro / Redump .dat (or a .zip of them) the user picked. */
+    fun importDat(uri: Uri) {
+        runTask("Importing DAT...") {
+            val tmp = SafFileHelper.copyUriToWorkFile(appContext, uri, "dat_import")
+            try {
+                val added = DumpVerifier.importDat(tmp, SafFileHelper.getDisplayName(appContext, uri), datDir)
+                refreshDats()
+                _uiState.update { it.copy(lastSuccessMessage = "Added " + added.joinToString { d -> "${d.name} (${d.entries} games)" }) }
+            } finally { tmp.delete() }
+        }
+    }
+
+    /** Downloads a No-Intro / Redump DAT copy from libretro-database. */
+    fun downloadDat(preset: DumpVerifier.DatPreset) {
+        runTask("Downloading ${preset.label} DAT...") {
+            val tmp = File(appContext.cacheDir, "dat_download_${System.nanoTime()}.dat")
+            try {
+                val conn = (java.net.URL(preset.url).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 15000; readTimeout = 30000
+                }
+                try {
+                    require(conn.responseCode == 200) { "Download failed (HTTP ${conn.responseCode})" }
+                    val total = conn.contentLengthLong
+                    conn.inputStream.use { input ->
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024); var done = 0L
+                            while (true) {
+                                val n = input.read(buf); if (n < 0) break
+                                out.write(buf, 0, n); done += n
+                                if (total > 0) emitProgress(done.toFloat() / total, "Downloading ${preset.label} DAT…", "Downloading DAT")
+                            }
+                        }
+                    }
+                } finally { conn.disconnect() }
+                val added = DumpVerifier.importDat(tmp, preset.path.substringAfterLast('/') + ".dat", datDir)
+                refreshDats()
+                _uiState.update { it.copy(lastSuccessMessage = "Added " + added.joinToString { d -> "${d.name} (${d.entries} games)" }) }
+            } finally { tmp.delete() }
+        }
+    }
+
+    fun removeDat(info: DumpVerifier.DatInfo) {
+        info.file.delete()
+        refreshDats()
+    }
+
+    /** Hashes the inspected file and looks it up in the imported DATs. */
+    fun checkDump() {
+        val file = _uiState.value.inspectedFile ?: return
+        runTask("Checking dump...") {
+            val r = DumpVerifier.verify(file, datDir) { p -> emitProgress(p, "Hashing ${file.name}…", "Checking dump") }
+            val (ok, msg) = when (r) {
+                is DumpVerifier.Result.Match -> true to "Verified good dump: ${r.game}\nMatches ${r.datName}\nSHA-1 ${r.sha1}"
+                is DumpVerifier.Result.NoMatch -> false to "No match. ${r.sameSizeCandidates} DAT entr${if (r.sameSizeCandidates == 1) "y has" else "ies have"} this size, but the contents differ. It may be a bad or modified dump.\nCRC32 ${r.crc} • SHA-1 ${r.sha1}"
+                DumpVerifier.Result.NoSizeMatch -> null to "Not in your DATs. No entry has this exact size. Decrypted, trimmed, patched or converted files (CIA→CCI, CSO, CHD, RVZ) never match; only original dumps do. You may also need the DAT for this system."
+                DumpVerifier.Result.NoDats -> null to "No DATs yet. Add one in Settings → Dump Check Databases."
+            }
+            LogStream.append("Dump check ${file.name}: ${msg.lineSequence().first()}")
+            _uiState.update { it.copy(verifyOk = ok, verifyMessage = msg) }
+        }
     }
 
     private fun getUserAesKeysFile(): File = File(appContext.filesDir, "keys/aes_keys.txt")
@@ -150,12 +229,19 @@ class RomBenchViewModel(application: Application) : AndroidViewModel(application
         runTask("Inspecting ROM...") {
             val file = SafFileHelper.copyUriToWorkFile(appContext, uri, "inspect")
             val info = RomInspector.inspect(file)
+            val identity = GameIdentityReader.read(file, info)
+            val knownAs = DumpVerifier.serialCandidates(info, identity)
+                .firstNotNullOfOrNull { sc -> DumpVerifier.lookupSerial(datDir, sc).takeIf { it.isNotEmpty() } } ?: emptyList()
             val titleType = TitleType3ds.fromTitleId(info.titleId)
             LogStream.append("Inspected ${info.fileName}: ${info.platform.displayName} (${info.format.label}), TitleType=${titleType.displayName}")
             _uiState.update {
                 it.copy(
                     inspectedRom = info,
                     inspectedFile = file,
+                    gameIdentity = identity,
+                    knownAs = knownAs,
+                    verifyOk = null,
+                    verifyMessage = null,
                     layeredFsTitleId = info.titleId ?: it.layeredFsTitleId,
                     lastSuccessMessage = "Detected ${info.platform.displayName} • ${info.format.label}"
                 )

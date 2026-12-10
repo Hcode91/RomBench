@@ -10,6 +10,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -25,7 +30,9 @@ import com.rombench.core.inspector.RomInspector
 fun InspectorScreen(
     state: RomBenchUiState,
     onInspectUri: (Uri) -> Unit,
-    onNavigateTab: (Int) -> Unit
+    onNavigateTab: (Int) -> Unit,
+    onCheckDump: () -> Unit = {},
+    onOpenDatSettings: () -> Unit = {}
 ) {
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onInspectUri(uri)
@@ -78,6 +85,8 @@ fun InspectorScreen(
                 }
             }
         } else {
+            IdentityCard(state)
+            DumpCheckCard(state, onCheckDump, onOpenDatSettings)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth()
@@ -182,5 +191,71 @@ private fun InfoRow(label: String, value: String) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurface
         )
+    }
+}
+
+@Composable
+private fun IdentityCard(state: RomBenchUiState) {
+    val id = state.gameIdentity ?: return
+    val rom = state.inspectedRom ?: return
+    val icon = remember(id) {
+        when {
+            id.iconArgb != null -> android.graphics.Bitmap.createBitmap(id.iconArgb!!, id.iconWidth, id.iconHeight, android.graphics.Bitmap.Config.ARGB_8888)
+            id.iconPng != null -> android.graphics.BitmapFactory.decodeByteArray(id.iconPng, 0, id.iconPng!!.size)
+            else -> null
+        }
+    }
+    val title = id.title ?: state.knownAs.firstOrNull() ?: rom.titleName
+    if (title == null && icon == null && id.serial == null && id.note == null) return
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                val wide = icon.width > icon.height * 3 / 2
+                androidx.compose.foundation.Image(
+                    icon.asImageBitmap(), contentDescription = "Game icon",
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
+                    modifier = Modifier.width(if (wide) 144.dp else 72.dp).height(if (wide) 48.dp else 72.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                )
+                Spacer(Modifier.width(14.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title ?: "Unknown title", style = MaterialTheme.typography.titleLarge)
+                id.publisher?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                id.serial?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+                val known = state.knownAs.firstOrNull()
+                if (known != null && known != title) {
+                    Text("DAT name: $known" + if (state.knownAs.size > 1) " (+${state.knownAs.size - 1} other versions)" else "",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                id.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DumpCheckCard(state: RomBenchUiState, onCheckDump: () -> Unit, onOpenDatSettings: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Dump Check", style = MaterialTheme.typography.titleMedium)
+            if (state.dats.isEmpty()) {
+                Text("Compare this file with the No-Intro / Redump lists of known-good dumps. Add a list for this system first.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onOpenDatSettings, modifier = Modifier.fillMaxWidth()) { Text("Add dump lists in Settings") }
+            } else {
+                Text("Checks the file against ${state.dats.size} dump list(s). Big files take a little while.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = onCheckDump, enabled = !state.isBusy && state.inspectedFile != null, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Verified, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Check Dump")
+                }
+            }
+            state.verifyMessage?.let { msg ->
+                val color = when (state.verifyOk) { true -> EmeraldSuccess; false -> MaterialTheme.colorScheme.error; null -> AmberWarning }
+                Text(msg, style = MaterialTheme.typography.bodySmall, color = color)
+            }
+        }
     }
 }

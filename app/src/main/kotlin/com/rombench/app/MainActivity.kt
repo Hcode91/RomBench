@@ -195,6 +195,8 @@ fun RomBenchApp(
                             ToolId.INSPECT -> InspectorScreen(
                                 state = state,
                                 onInspectUri = viewModel::inspectUri,
+                                onCheckDump = viewModel::checkDump,
+                                onOpenDatSettings = { openTool = null; selectedTab = 2 },
                                 onNavigateTab = { n ->
                                     // Narrow the next tool to the platform of the file just inspected.
                                     filterKey = when (state.inspectedRom?.platform) {
@@ -268,7 +270,10 @@ fun RomBenchApp(
                             state = state,
                             onImportAesKeys = viewModel::importAesKeys,
                             onImportSeedDb = viewModel::importSeedDb,
-                            onClearCache = viewModel::clearTemporaryFiles
+                            onClearCache = viewModel::clearTemporaryFiles,
+                            onImportDat = viewModel::importDat,
+                            onDownloadDat = viewModel::downloadDat,
+                            onRemoveDat = viewModel::removeDat
                         )
                     }
                 }

@@ -62,6 +62,11 @@
 
 ---
 
+### ROM Inspector: game name, icon and dump check
+- **Name and icon from inside the file:** 3DS (SMDH from CIA meta or a decrypted ExeFS: title, publisher, 48×48 icon), PSP ISO/CSO (`PARAM.SFO` title and disc ID, `ICON0.PNG`), GameCube (`opening.bnr` banner and names), PS1/PS2 (serial from `SYSTEM.CNF`), RVZ/WIA (ID and title from the stored disc header). Encrypted 3DS content, Wii partitions and Switch files say why they can't be read.
+- **Dump check:** compares the file's CRC32 + SHA-1 with No-Intro / Redump DATs. Settings downloads the libretro-database copies in one tap (3DS, 3DS eShop, PSP, PS1, PS2, GameCube, Wii) or imports any Logiqx XML / ClrMamePro `.dat` or a `.zip` of them. Files are only hashed when a DAT has an entry of the same size.
+- **DAT names:** the product code / serial is looked up in the DATs, so discs with no name inside still show the game's name.
+
 ### Browse tab (in-app viewer)
 Pick any folder (e.g. an extracted RomFS) and look inside files without converting anything first. Game formats are decoded on the fly by the same readers the converter uses.
 

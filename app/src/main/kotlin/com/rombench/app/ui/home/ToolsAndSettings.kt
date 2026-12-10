@@ -15,6 +15,10 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import com.rombench.core.inspector.DumpVerifier
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -63,13 +67,18 @@ fun ToolsScreen(onOpenTool: (ToolId) -> Unit) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: RomBenchUiState,
     onImportAesKeys: (Uri) -> Unit,
     onImportSeedDb: (Uri) -> Unit,
-    onClearCache: () -> Unit
+    onClearCache: () -> Unit,
+    onImportDat: (Uri) -> Unit = {},
+    onDownloadDat: (DumpVerifier.DatPreset) -> Unit = {},
+    onRemoveDat: (DumpVerifier.DatInfo) -> Unit = {}
 ) {
+    val datPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) onImportDat(it) }
     val ctx = LocalContext.current
     val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
     val aesPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) onImportAesKeys(it) }
@@ -93,6 +102,37 @@ fun SettingsScreen(
                 }
                 OutlinedButton(onClick = { seedPicker.launch(arrayOf("*/*")) }, enabled = !state.isBusy, modifier = Modifier.weight(1f)) {
                     Text(if (state.hasUserSeedDb) "Replace seeddb" else "Load seeddb")
+                }
+            }
+        }
+
+        SettingsCard("Dump Check Databases", Icons.Default.Verified) {
+            Text(
+                "Lists of known-good dumps from No-Intro (cartridges, eShop) and Redump (discs). The Inspector uses them to check dumps and to name games. Tap a system to download it (copies kept by libretro), or import your own .dat / .zip.",
+                style = MaterialTheme.typography.bodyMedium, color = TextSecondary
+            )
+            val have = state.dats.map { it.name }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DumpVerifier.presets.forEach { p ->
+                    val datName = p.path.substringAfterLast('/')
+                    val got = have.any { it.equals(datName, ignoreCase = true) }
+                    FilterChip(selected = got, onClick = { if (!got) onDownloadDat(p) }, enabled = !state.isBusy,
+                        label = { Text(p.label) },
+                        leadingIcon = if (got) ({ Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }) else null)
+                }
+            }
+            OutlinedButton(onClick = { datPicker.launch(arrayOf("*/*")) }, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) {
+                Text("Import .dat / .zip")
+            }
+            state.dats.forEach { d ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(d.name, color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                        Text("${d.entries} entries", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    }
+                    IconButton(onClick = { onRemoveDat(d) }, enabled = !state.isBusy) {
+                        Icon(Icons.Default.Delete, contentDescription = "Remove ${d.name}", tint = TextSecondary)
+                    }
                 }
             }
         }

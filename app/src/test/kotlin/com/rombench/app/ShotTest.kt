@@ -94,4 +94,22 @@ class ShotTest {
                 filter = filterFor(Systems[4], Systems[4].utilities[1]))
         }
     }
+
+    @Test fun inspectorIdentity() {
+        val icon = IntArray(48 * 48) { i -> (0xFF shl 24) or ((i % 48) * 5 shl 16) or ((i / 48) * 5 shl 8) or 0xC0 }
+        val info = com.rombench.core.inspector.RomInfo("Checkpoint.cia", 2_600_000, com.rombench.core.inspector.ConsolePlatform.NINTENDO_3DS,
+            com.rombench.core.inspector.RomFormat.CIA, titleId = "000400000BCFFF00", isEncrypted = false)
+        val st = RomBenchUiState(
+            inspectedRom = info, inspectedFile = java.io.File("x"),
+            gameIdentity = com.rombench.core.inspector.GameIdentity(title = "Checkpoint: save manager", publisher = "Bernardo Giordano, FlagBrew", iconArgb = icon, iconWidth = 48, iconHeight = 48),
+            dats = listOf(com.rombench.core.inspector.DumpVerifier.DatInfo(java.io.File("a"), "Nintendo - Nintendo 3DS", 2064)),
+            verifyOk = true, verifyMessage = "Verified good dump: Checkpoint (World)\nMatches Nintendo - Nintendo 3DS\nSHA-1 3c1c5228fcb32bca630cc405825c4199f4d2e367"
+        )
+        tool("inspector_identity") { com.rombench.app.ui.screens.InspectorScreen(st, {}, {}) }
+    }
+
+    @Test fun settingsDats() = tool("settings_dats") {
+        SettingsScreen(RomBenchUiState(dats = listOf(com.rombench.core.inspector.DumpVerifier.DatInfo(java.io.File("a"), "Nintendo - Nintendo 3DS", 2064),
+            com.rombench.core.inspector.DumpVerifier.DatInfo(java.io.File("b"), "Sony - PlayStation Portable", 4185))), {}, {}, {})
+    }
 }
